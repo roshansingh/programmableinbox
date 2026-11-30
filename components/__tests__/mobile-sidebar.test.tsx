@@ -41,6 +41,18 @@ function makeUser(): User {
   }
 }
 
+describe('MobileSidebar SMS link', () => {
+  it('links to the phone number list, directly below Emails', () => {
+    mockUser.current = makeUser()
+    mockPlan.current = null
+    render(<MobileSidebar open onClose={() => {}} />)
+
+    expect(screen.getByText('SMS').closest('a')).toHaveAttribute('href', '/phones')
+    const labels = screen.getAllByRole('link').map((link) => link.textContent)
+    expect(labels.indexOf('SMS')).toBe(labels.indexOf('Emails') + 1)
+  })
+})
+
 describe('MobileSidebar Billing link', () => {
   it('is absent when the organization has no plan', () => {
     mockUser.current = makeUser()
