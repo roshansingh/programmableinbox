@@ -94,6 +94,18 @@ describe('Sidebar', () => {
     expect(screen.getByText('Dashboard')).toBeInTheDocument()
   })
 
+  describe('SMS link', () => {
+    it('links to the phone number list, directly below Emails', () => {
+      mockUser.current = makeUser()
+      mockPlan.current = null
+      render(<Sidebar />)
+
+      expect(screen.getByText('SMS').closest('a')).toHaveAttribute('href', '/phones')
+      const labels = screen.getAllByRole('link').map((link) => link.textContent)
+      expect(labels.indexOf('SMS')).toBe(labels.indexOf('Emails') + 1)
+    })
+  })
+
   describe('Billing link', () => {
     /** No plan means COMMERCIAL_ENABLED is off — self-hosted has nothing to bill. */
     it('is absent when the organization has no plan', () => {

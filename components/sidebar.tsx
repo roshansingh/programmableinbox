@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from 'next/navigation'
-import { Inbox, Mail, Settings, Key, Workflow, CreditCard, LifeBuoy } from 'lucide-react'
+import { Inbox, Mail, MessageSquare, Settings, Key, Workflow, CreditCard, LifeBuoy } from 'lucide-react'
 import { useAuth } from "@/components/auth-provider"
 import { UserMenu } from "@/components/user-menu"
 import { cn } from "@/lib/utils"
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 const BASE_NAVIGATION = [
   { name: "Dashboard", icon: Inbox, href: "/", current: false },
   { name: "Emails", icon: Mail, href: "/emails", current: false },
+  { name: "SMS", icon: MessageSquare, href: "/phones", current: false },
   { name: "Automations", icon: Workflow, href: "/automations", current: false },
 { name: "API Keys", icon: Key, href: "/api-keys", current: false },
 ]
