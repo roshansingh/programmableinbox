@@ -212,8 +212,16 @@ model PhoneMessage {
   externalId     String   @unique
   /// `${phoneInboxId}:${from}` — one thread per counterparty, computable without a lookup.
   threadId       String
-  /// Populated by enrichment (#146); never by ingestion.
+  /// Set at ingest by the regex extractor and, when that found nothing, by the LLM
+  /// fallback in enrichment (#146), which only ever fills it while it is still null.
   extractedOtp   String?
+  /// Written only by LLM enrichment, so a non-empty array means "the LLM already looked".
+  categories     String[]  @default([])
+  /// `{ links, timestamps }` like `EmailMessage.metadata`: links are extracted at
+  /// ingest, enrichment patches their CTA judgement and adds timestamps.
+  metadata       Json?
+  /// Set once the enrichment step has settled (done, or definitively skipped).
+  enrichedAt     DateTime? @db.Timestamptz(3)
   /// Inbox-wide, not per user (like `EmailMessage.isRead`, #138). The dashboard only
   /// ever flips it a thread at a time.
   isRead         Boolean   @default(false)
