@@ -93,10 +93,15 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestRes
   })
   if (existing) return duplicateOf(existing)
 
+  // The deterministic part of enrichment, on every plan and with no LLM: the same
+  // regex code and link extraction email gets (a text has no HTML part and no
+  // subject). Computed before the quota is consumed so a throw here cannot leak a
+  // unit. The LLM step, when the plan has it, runs later from a queue.
+  const { extractedOtp, links } = deriveIngestionFields({ text: msg.body, html: '' })
+
   const quota = await CommercialProvider.quota.consume(inbox.organizationId, 'sms.received', 1, plan)
 
   if (!quota.allowed) {
-
     // Dropped, not stored-and-flagged: it cannot be recovered by upgrading.
     // `sms.dropped` is what lets the dashboard say how much was lost.
     await CommercialProvider.quota.increment(inbox.organizationId, 'sms.dropped', 1, plan)
@@ -112,11 +117,6 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestRes
     )
     return nothingStored('dropped')
   }
-
-  // The deterministic part of enrichment, on every plan and with no LLM: the same
-  // regex code and link extraction email gets (a text has no HTML part and no
-  // subject). The LLM step, when the plan has it, runs later from a queue.
-  const { extractedOtp, links } = deriveIngestionFields({ text: msg.body, html: '' })
 
   try {
     const created = await prisma.phoneMessage.create({
