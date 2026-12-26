@@ -243,6 +243,18 @@ describe('enrichPhoneMessage (#146)', () => {
     expect(bodyText).not.toContain('SECRET')
   })
 
+  it.each([
+    ['credentials before a bracketed IPv6 host', 'Go https://alice:SECRET@[2001:db8::1] now'],
+    ['an unparseable URL carrying credentials and a token', 'Go https://bob:SECRET@exa%zz?t=SECRET'],
+    ['an invalid port', 'Go https://u:SECRET@host:99999999/p?t=SECRET end'],
+  ])('never forwards credentials or a token when a URL does not parse: %s', async (_label, body) => {
+    mockFindUnique.mockResolvedValue(baseMessage({ body }))
+    const { enrichPhoneMessage } = await import('../enrichment')
+    await enrichPhoneMessage('pm-1')
+
+    expect(mockEnrich.mock.calls[0][1]).not.toContain('SECRET')
+  })
+
   describe('one-time code guardrails', () => {
     it('does not ask for a code when the regex already found one', async () => {
       mockFindUnique.mockResolvedValue(baseMessage({ extractedOtp: '482913' }))

@@ -57,16 +57,23 @@ function stripUrlSecrets(text: string): string {
     // trailing sentence punctuation and quotes are not part of it, and are kept.
     const trailing = /[.,;:!?)\]'"]+$/.exec(match)?.[0] ?? ''
     const raw = trailing ? match.slice(0, -trailing.length) : match
-    try {
-      const parsed = new URL(raw)
-      parsed.username = ''
-      parsed.password = ''
-      parsed.search = ''
-      parsed.hash = ''
-      return parsed.toString() + trailing
-    } catch {
-      return match
+    // A bracketed IPv6 host ends in a bracket that looks like punctuation, so try the
+    // whole match as well before giving up on parsing.
+    for (const candidate of [raw, match]) {
+      try {
+        const parsed = new URL(candidate)
+        parsed.username = ''
+        parsed.password = ''
+        parsed.search = ''
+        parsed.hash = ''
+        return parsed.toString() + (candidate === raw ? trailing : '')
+      } catch {
+        // try the next candidate
+      }
     }
+    // Unparseable: never forward the original. Cut the query and fragment and drop
+    // any credentials by hand.
+    return raw.replace(/[?#].*$/s, '').replace(/^(https?:\/\/)[^/]*@/i, '$1') + trailing
   })
 }
 
