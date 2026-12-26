@@ -28,7 +28,7 @@ export class OpenAICompatAdapter implements LLMProvider {
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: buildSystemPrompt(options) },
-        { role: 'user', content: buildUserMessage(subject, bodyText, candidateLinks) },
+        { role: 'user', content: buildUserMessage(subject, bodyText, candidateLinks, options.channel) },
       ],
       ...this.extraBody,
     } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming)
