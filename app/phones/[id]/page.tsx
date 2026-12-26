@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge"
 import { ArrowLeft, Copy, Phone, RefreshCw } from 'lucide-react'
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
+import { categoryBadgeClassName } from "@/lib/enrichment-display"
+import { PhoneEnrichmentPanel } from "@/components/phone-enrichment-panel"
 import {
   getPhoneInbox,
   getPhoneThreads,
@@ -61,6 +63,9 @@ export default function PhoneMessagesPage() {
   const [selectedFrom, setSelectedFrom] = useState("")
   // Newest first, exactly as the API returns it; reversed for display.
   const [messages, setMessages] = useState<PhoneMessage[]>([])
+  // The message whose enrichment the side panel shows. Null means the newest one;
+  // reset on opening a thread and on refresh, so a click does not outlive the list it was made on.
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null)
   const [messagesCursor, setMessagesCursor] = useState<string | null>(null)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [messagesError, setMessagesError] = useState(false)
@@ -183,7 +188,10 @@ export default function PhoneMessagesPage() {
       if (!current()) return
       // Opening or refreshing lands on the newest message (the one a one-time code
       // is in); loading older ones above must not move the view.
-      if (!cursor) scrollToNewest.current = true
+      if (!cursor) {
+        scrollToNewest.current = true
+        setSelectedMessageId(null)
+      }
       // Newest first: an older page goes after what is already held.
       setMessages((prev) => (cursor ? [...prev, ...page.messages] : page.messages))
       setMessagesCursor(page.hasMore ? page.nextCursor : null)
@@ -201,6 +209,7 @@ export default function PhoneMessagesPage() {
     setSelectedFrom(thread.from)
     setShowThreadList(false)
     setMessages([])
+    setSelectedMessageId(null)
     setMessagesCursor(null)
     void loadThreadMessages(thread.threadId)
   }
@@ -219,6 +228,8 @@ export default function PhoneMessagesPage() {
       toast.error("Failed to copy code")
     }
   }
+
+  const selectedMessage = messages.find((m) => m.id === selectedMessageId) ?? messages[0] ?? null
 
   const refresh = async () => {
     await loadThreads()
@@ -315,6 +326,19 @@ export default function PhoneMessagesPage() {
                         </p>
                         <span className="text-xs text-muted-foreground shrink-0">{ago(thread.createdAt)}</span>
                       </div>
+                      {thread.categories.length > 0 && (
+                        <div data-testid="thread-categories" className="flex flex-wrap gap-1 mb-1">
+                          {thread.categories.slice(0, 3).map((cat) => (
+                            <Badge
+                              key={cat}
+                              variant="outline"
+                              className={cn("text-xs px-1.5 py-0 font-normal", categoryBadgeClassName(cat))}
+                            >
+                              {cat}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm text-muted-foreground truncate flex-1">
                           {preview(thread.body, thread.mediaCount)}
@@ -354,7 +378,8 @@ export default function PhoneMessagesPage() {
             showThreadList && "hidden lg:flex"
           )}>
             {selectedThreadId ? (
-              <>
+              <div className="flex-1 flex min-h-0">
+                <div className="flex-1 flex flex-col min-w-0">
                 <div className="p-4 border-b border-border bg-card">
                   <div className="flex items-center gap-3">
                     <Button variant="ghost" size="icon" onClick={backToList} className="lg:hidden" aria-label="Back to conversations">
@@ -367,6 +392,19 @@ export default function PhoneMessagesPage() {
                     </Avatar>
                     <div className="flex-1 min-w-0">
                       <h3 className="font-semibold text-foreground truncate">{selectedFrom}</h3>
+                      {selectedMessage && selectedMessage.categories.length > 0 && (
+                        <div data-testid="header-categories" className="flex flex-wrap gap-1 mt-1">
+                          {selectedMessage.categories.slice(0, 3).map((cat) => (
+                            <Badge
+                              key={cat}
+                              variant="outline"
+                              className={cn("text-xs px-1.5 py-0 font-normal", categoryBadgeClassName(cat))}
+                            >
+                              {cat}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     {/* The list pane's Refresh is hidden on small screens while a conversation is open. */}
                     <Button
@@ -400,16 +438,29 @@ export default function PhoneMessagesPage() {
                     )}
                     {[...messages].reverse().map((message) => (
                       <div key={message.id} className="flex justify-start">
-                        <div className="bg-muted rounded-2xl rounded-tl-sm px-4 py-2 max-w-[80%]">
-                          {message.body && (
-                            <p className="text-sm text-foreground whitespace-pre-wrap break-words">{message.body}</p>
+                        <div
+                          className={cn(
+                            "bg-muted rounded-2xl rounded-tl-sm px-4 py-2 max-w-[80%]",
+                            selectedMessage?.id === message.id && "ring-2 ring-primary/40",
                           )}
-                          {message.mediaCount > 0 && (
-                            <p className="text-xs italic text-muted-foreground">{attachmentNote(message.mediaCount)}</p>
-                          )}
-                          {!message.body && message.mediaCount === 0 && (
-                            <p className="text-xs italic text-muted-foreground">(empty message)</p>
-                          )}
+                        >
+                          {/* The text is the selection target; the code button below is a sibling, not nested. */}
+                          <button
+                            type="button"
+                            aria-pressed={selectedMessage?.id === message.id}
+                            onClick={() => setSelectedMessageId(message.id)}
+                            className="block w-full text-left"
+                          >
+                            {message.body && (
+                              <span className="block text-sm text-foreground whitespace-pre-wrap break-words">{message.body}</span>
+                            )}
+                            {message.mediaCount > 0 && (
+                              <span className="block text-xs italic text-muted-foreground">{attachmentNote(message.mediaCount)}</span>
+                            )}
+                            {!message.body && message.mediaCount === 0 && (
+                              <span className="block text-xs italic text-muted-foreground">(empty message)</span>
+                            )}
+                          </button>
                           {message.extractedOtp && (
                             <Button
                               variant="outline"
@@ -435,7 +486,9 @@ export default function PhoneMessagesPage() {
                     This is a receive-only inbox. Sending messages is not available.
                   </p>
                 </div>
-              </>
+                </div>
+                {selectedMessage && <PhoneEnrichmentPanel message={selectedMessage} />}
+              </div>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted-foreground">
                 <p>Select a conversation to view messages</p>
