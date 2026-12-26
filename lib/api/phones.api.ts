@@ -112,6 +112,13 @@ export interface PhoneMessage {
   mediaCount: number
   threadId: string
   extractedOtp: string | null
+  /** The same categories email gets; empty until enrichment has run. */
+  categories: string[]
+  /** Links found in the text and their call-to-action judgement; null on rows that predate enrichment. */
+  metadata: {
+    links: Array<{ url: string; label?: string; isCta: boolean; ctaConfidence?: 'high' | 'low' }>
+    timestamps: string[]
+  } | null
   isRead: boolean
   createdAt: string
 }

@@ -24,7 +24,7 @@ export class AnthropicAdapter implements LLMProvider {
       max_tokens: 1024,
       system: buildSystemPrompt(options),
       messages: [
-        { role: 'user', content: buildUserMessage(subject, bodyText, candidateLinks) },
+        { role: 'user', content: buildUserMessage(subject, bodyText, candidateLinks, options.channel) },
       ],
       tools: [
         {

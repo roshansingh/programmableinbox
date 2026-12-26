@@ -43,6 +43,20 @@ describe('OpenAICompatAdapter', () => {
     expect(result.ctaJudgments).toEqual([{ i: 0, isCta: true }])
   })
 
+  it('sends an SMS prompt and no subject line when the channel is sms (#146)', async () => {
+    mockCreate.mockResolvedValue({
+      choices: [{ message: { content: JSON.stringify({ categories: [], ctaJudgments: [], timestamps: [] }) } }],
+    })
+
+    const { OpenAICompatAdapter } = await import('../providers/openai-compat')
+    const adapter = new OpenAICompatAdapter('test-key', 'gpt-4o-mini')
+    await adapter.enrich('', 'body', [], { channel: 'sms' })
+
+    const messages = mockCreate.mock.calls[0][0].messages
+    expect(messages[0].content).toMatch(/text message analysis assistant/)
+    expect(messages[1].content).toMatch(/^Message:/)
+  })
+
   it('includes the candidate links, numbered by index, in the user message sent to the model', async () => {
     mockCreate.mockResolvedValue({
       choices: [{ message: { content: JSON.stringify({ categories: [], ctaJudgments: [], timestamps: [] }) } }],

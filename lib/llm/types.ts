@@ -135,7 +135,11 @@ export function buildEnrichmentJsonSchema(options: EnrichOptions = {}) {
   } as const
 }
 
+/** What is being analysed. Absent means `'email'`; `'sms'` swaps the prompt's wording only. */
+export type Channel = 'email' | 'sms'
+
 export type EnrichOptions = {
+  channel?: Channel
   /**
    * Ask the model for a one-time code too. Set only when the regex extractor
    * found none — otherwise the model is never shown the question, so it

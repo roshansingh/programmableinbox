@@ -2,6 +2,7 @@ import 'server-only'
 import { isUniqueViolation } from '@/lib/api-helpers'
 import { CommercialProvider } from '@/lib/commercial/provider'
 import { prisma } from '@/lib/db'
+import { deriveIngestionFields } from '@/lib/email/derive-ingestion-fields'
 import logger from '@/lib/logger'
 import type { ParsedInboundSms } from '@/lib/sms/webhook'
 
@@ -12,6 +13,28 @@ import type { ParsedInboundSms } from '@/lib/sms/webhook'
  * - `no-inbox`: no active inbox holds the number the message was addressed to.
  */
 export type IngestOutcome = 'stored' | 'duplicate' | 'dropped' | 'no-inbox'
+
+/**
+ * What the webhook needs after ingest. `messageId` is the row the text lives in:
+ * the new one when `stored`, the existing one when `duplicate`, `null` when nothing
+ * was stored. `needsEnrichment` is true for a new row and for a duplicate whose row
+ * has not been enriched yet, so a re-delivery after a failed enqueue can enqueue
+ * again (#146).
+ */
+export type IngestResult = {
+  outcome: IngestOutcome
+  messageId: string | null
+  needsEnrichment: boolean
+}
+
+/** An outcome that left no row to enrich. */
+function nothingStored(outcome: 'dropped' | 'no-inbox'): IngestResult {
+  return { outcome, messageId: null, needsEnrichment: false }
+}
+
+function duplicateOf(row: { id: string; enrichedAt: Date | null } | null): IngestResult {
+  return { outcome: 'duplicate', messageId: row?.id ?? null, needsEnrichment: row !== null && row.enrichedAt === null }
+}
 
 /**
  * Stores one inbound SMS.
@@ -34,14 +57,14 @@ export type IngestOutcome = 'stored' | 'duplicate' | 'dropped' | 'no-inbox'
  * an error: answering non-2xx for an unknown number or a full quota would only
  * make Twilio retry something that can never succeed.
  */
-export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestOutcome> {
+export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestResult> {
   const inbox = await prisma.phoneInbox.findFirst({
     where: { phoneNumber: msg.to, status: 'active', deletedAt: null },
     select: { id: true, organizationId: true },
   })
   if (!inbox) {
     logger.info({ externalId: msg.externalId, to: msg.to }, 'Inbound SMS for a number with no active inbox')
-    return 'no-inbox'
+    return nothingStored('no-inbox')
   }
 
   // Resolved once and threaded through every quota call, as email does.
@@ -56,7 +79,7 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestOut
       { phoneInboxId: inbox.id, organizationId: inbox.organizationId, externalId: msg.externalId, planCode: plan.planCode },
       'Inbound SMS dropped: the organization plan does not include phone inboxes',
     )
-    return 'dropped'
+    return nothingStored('dropped')
   }
 
   // Checked before consuming, not after: a retry that consumed a unit and refunded
@@ -66,14 +89,19 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestOut
   // cannot be closed without quota and insert sharing a transaction.
   const existing = await prisma.phoneMessage.findUnique({
     where: { externalId: msg.externalId },
-    select: { id: true },
+    select: { id: true, enrichedAt: true },
   })
-  if (existing) return 'duplicate'
+  if (existing) return duplicateOf(existing)
+
+  // The deterministic part of enrichment, on every plan and with no LLM: the same
+  // regex code and link extraction email gets (a text has no HTML part and no
+  // subject). Computed before the quota is consumed so a throw here cannot leak a
+  // unit. The LLM step, when the plan has it, runs later from a queue.
+  const { extractedOtp, links } = deriveIngestionFields({ text: msg.body, html: '' })
 
   const quota = await CommercialProvider.quota.consume(inbox.organizationId, 'sms.received', 1, plan)
 
   if (!quota.allowed) {
-
     // Dropped, not stored-and-flagged: it cannot be recovered by upgrading.
     // `sms.dropped` is what lets the dashboard say how much was lost.
     await CommercialProvider.quota.increment(inbox.organizationId, 'sms.dropped', 1, plan)
@@ -87,11 +115,11 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestOut
       },
       'Inbound SMS dropped: organization is over its plan quota',
     )
-    return 'dropped'
+    return nothingStored('dropped')
   }
 
   try {
-    await prisma.phoneMessage.create({
+    const created = await prisma.phoneMessage.create({
       data: {
         phoneInboxId: inbox.id,
         organizationId: inbox.organizationId,
@@ -101,9 +129,12 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestOut
         mediaCount: msg.mediaCount,
         externalId: msg.externalId,
         threadId: `${inbox.id}:${msg.from}`,
+        extractedOtp,
+        metadata: { links, timestamps: [] },
       },
+      select: { id: true },
     })
-    return 'stored'
+    return { outcome: 'stored', messageId: created.id, needsEnrichment: true }
   } catch (error) {
     // The refund is best effort. If it throws too (likely in the same outage),
     // letting it escape would replace the error that explains the failure.
@@ -118,7 +149,13 @@ export async function storeIncomingSms(msg: ParsedInboundSms): Promise<IngestOut
 
     if (isUniqueViolation(error, 'externalId')) {
       logger.info({ phoneInboxId: inbox.id, externalId: msg.externalId }, 'Duplicate inbound SMS skipped')
-      return 'duplicate'
+      // The concurrent winner's row, so a re-delivery can still be enriched.
+      return duplicateOf(
+        await prisma.phoneMessage.findUnique({
+          where: { externalId: msg.externalId },
+          select: { id: true, enrichedAt: true },
+        }),
+      )
     }
 
     logger.error({ error, phoneInboxId: inbox.id, externalId: msg.externalId }, 'Failed to store inbound SMS')

@@ -43,6 +43,15 @@ describe('PhoneMessage', () => {
     expect(row.isRead).toBe(false)
   })
 
+  it('starts unenriched: no categories, no metadata, no enrichedAt (#146)', async () => {
+    const a = await createOrgWithUser()
+    const row = await message(await inbox(a.org.id, a.user.id, '+14155550100'))
+
+    expect(row.categories).toEqual([])
+    expect(row.metadata).toBeNull()
+    expect(row.enrichedAt).toBeNull()
+  })
+
   it('defaults mediaCount to 0 and extractedOtp to null', async () => {
     const a = await createOrgWithUser()
     const row = await message(await inbox(a.org.id, a.user.id, '+14155550100'))

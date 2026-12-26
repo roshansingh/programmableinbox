@@ -81,7 +81,7 @@ describe('storeIncomingSms', () => {
   it('stores the message against the active inbox for the number it was sent to', async () => {
     const { inbox, org } = await seedInbox()
 
-    expect(await storeIncomingSms(sms({ mediaCount: 2 }))).toBe('stored')
+    expect((await storeIncomingSms(sms({ mediaCount: 2 }))).outcome).toBe('stored')
 
     const rows = await prisma.phoneMessage.findMany()
     expect(rows).toHaveLength(1)
@@ -93,7 +93,8 @@ describe('storeIncomingSms', () => {
       body: 'Your code is 123456',
       mediaCount: 2,
       externalId: 'SM' + 'a'.repeat(32),
-      extractedOtp: null,
+      // Found by the regex at ingest, on every plan (#146).
+      extractedOtp: '123456',
     })
   })
 
@@ -123,8 +124,8 @@ describe('storeIncomingSms', () => {
     const calls = useQuota()
     const { org } = await seedInbox()
 
-    expect(await storeIncomingSms(sms())).toBe('stored')
-    expect(await storeIncomingSms(sms())).toBe('duplicate')
+    expect((await storeIncomingSms(sms())).outcome).toBe('stored')
+    expect((await storeIncomingSms(sms())).outcome).toBe('duplicate')
 
     expect(await prisma.phoneMessage.count()).toBe(1)
     // Consuming first and refunding after would hold a unit while the retry is in
@@ -143,7 +144,7 @@ describe('storeIncomingSms', () => {
     // Both deliveries passed the existence check before either inserted.
     vi.spyOn(prisma.phoneMessage, 'findUnique').mockResolvedValueOnce(null)
 
-    expect(await storeIncomingSms(sms())).toBe('duplicate')
+    expect((await storeIncomingSms(sms())).outcome).toBe('duplicate')
 
     expect(calls.filter((c) => c.op === 'refund')).toEqual([
       { op: 'refund', metric: 'sms.received', organizationId: org.id },
@@ -154,7 +155,7 @@ describe('storeIncomingSms', () => {
     const calls = useQuota(false)
     const { org } = await seedInbox()
 
-    expect(await storeIncomingSms(sms())).toBe('dropped')
+    expect((await storeIncomingSms(sms())).outcome).toBe('dropped')
 
     expect(await prisma.phoneMessage.count()).toBe(0)
     expect(calls).toEqual([
@@ -169,7 +170,7 @@ describe('storeIncomingSms', () => {
       const calls = useQuota()
       await seedInbox(status)
 
-      expect(await storeIncomingSms(sms())).toBe('no-inbox')
+      expect((await storeIncomingSms(sms())).outcome).toBe('no-inbox')
 
       expect(await prisma.phoneMessage.count()).toBe(0)
       expect(calls).toEqual([])
@@ -177,7 +178,7 @@ describe('storeIncomingSms', () => {
   )
 
   it('ignores a message to a number nobody holds', async () => {
-    expect(await storeIncomingSms(sms({ to: '+14155550177' }))).toBe('no-inbox')
+    expect((await storeIncomingSms(sms({ to: '+14155550177' }))).outcome).toBe('no-inbox')
   })
 
   it('delivers to the current holder after a number changes hands', async () => {
@@ -199,7 +200,7 @@ describe('storeIncomingSms', () => {
     const calls = useQuota(true, { limits: { phoneInboxesEnabled: false } })
     const { org } = await seedInbox()
 
-    expect(await storeIncomingSms(sms())).toBe('dropped')
+    expect((await storeIncomingSms(sms())).outcome).toBe('dropped')
 
     expect(await prisma.phoneMessage.count()).toBe(0)
     expect(calls).toEqual([{ op: 'increment', metric: 'sms.dropped', organizationId: org.id }])
@@ -213,7 +214,7 @@ describe('storeIncomingSms', () => {
     await prisma.phoneInbox.update({ where: { id: first.inbox.id }, data: { status: 'released' } })
     const second = await seedInbox('active')
 
-    expect(await storeIncomingSms(sms())).toBe('duplicate')
+    expect((await storeIncomingSms(sms())).outcome).toBe('duplicate')
 
     expect(await prisma.phoneMessage.count({ where: { phoneInboxId: second.inbox.id } })).toBe(0)
   })
@@ -227,7 +228,7 @@ describe('storeIncomingSms', () => {
     await storeIncomingSms(sms())
     const calls = useQuota(false)
 
-    expect(await storeIncomingSms(sms())).toBe('duplicate')
+    expect((await storeIncomingSms(sms())).outcome).toBe('duplicate')
 
     expect(calls.filter((c) => c.op === 'increment')).toEqual([])
   })
@@ -259,5 +260,114 @@ describe('storeIncomingSms', () => {
     await storeIncomingSms(sms({ externalId: 'SM3', body: 'x'.repeat(4000) }))
 
     expect(await prisma.phoneMessage.count()).toBe(3)
+  })
+
+  describe('deterministic enrichment fields (#146)', () => {
+    it('stores the regex code and an empty link list for a plain code text', async () => {
+      await seedInbox()
+
+      await storeIncomingSms(sms({ body: 'Your Google verification code is 482913. Do not share it.' }))
+
+      const row = await prisma.phoneMessage.findFirstOrThrow()
+      expect(row.extractedOtp).toBe('482913')
+      expect(row.metadata).toEqual({ links: [], timestamps: [] })
+      expect(row.categories).toEqual([])
+      expect(row.enrichedAt).toBeNull()
+    })
+
+    // lib/email/extract-otp.ts is shared with email and is not changed for SMS. It
+    // does not match a hyphen-prefixed code, so this shape reaches the LLM fallback,
+    // where it is stored only if the model tags it Security and acceptLlmOtp agrees.
+    it('does not regex-match a hyphen-prefixed code, leaving it for the LLM fallback', async () => {
+      await seedInbox()
+
+      await storeIncomingSms(sms({ body: 'G-482913 is your Google verification code.' }))
+
+      expect((await prisma.phoneMessage.findFirstOrThrow()).extractedOtp).toBeNull()
+    })
+
+    it('leaves a bare number with no keyword for the LLM fallback', async () => {
+      await seedInbox()
+
+      await storeIncomingSms(sms({ body: '482913' }))
+
+      expect((await prisma.phoneMessage.findFirstOrThrow()).extractedOtp).toBeNull()
+    })
+
+    it('stores the links in the text, classified', async () => {
+      await seedInbox()
+
+      await storeIncomingSms(sms({ body: 'Confirm your account: https://example.com/verify?token=abc' }))
+
+      const row = await prisma.phoneMessage.findFirstOrThrow()
+      const metadata = row.metadata as { links: Array<{ url: string; ctaConfidence: string }>; timestamps: string[] }
+      expect(metadata.links.map((l) => l.url)).toEqual(['https://example.com/verify?token=abc'])
+      expect(['high', 'low']).toContain(metadata.links[0].ctaConfidence)
+    })
+
+    it('stores an empty-body MMS with no code and no links', async () => {
+      await seedInbox()
+
+      await storeIncomingSms(sms({ body: '', mediaCount: 2 }))
+
+      const row = await prisma.phoneMessage.findFirstOrThrow()
+      expect(row.extractedOtp).toBeNull()
+      expect(row.metadata).toEqual({ links: [], timestamps: [] })
+    })
+  })
+
+  describe('result shape (#146)', () => {
+    it('returns the new message id and asks for enrichment', async () => {
+      await seedInbox()
+
+      const result = await storeIncomingSms(sms())
+
+      const row = await prisma.phoneMessage.findFirstOrThrow()
+      expect(result).toEqual({ outcome: 'stored', messageId: row.id, needsEnrichment: true })
+    })
+
+    it('returns the existing id for a duplicate, and asks again only while it is unenriched', async () => {
+      await seedInbox()
+      await storeIncomingSms(sms())
+      const row = await prisma.phoneMessage.findFirstOrThrow()
+
+      expect(await storeIncomingSms(sms())).toEqual({
+        outcome: 'duplicate',
+        messageId: row.id,
+        needsEnrichment: true,
+      })
+
+      await prisma.phoneMessage.update({ where: { id: row.id }, data: { enrichedAt: new Date() } })
+      expect(await storeIncomingSms(sms())).toEqual({
+        outcome: 'duplicate',
+        messageId: row.id,
+        needsEnrichment: false,
+      })
+    })
+
+    it('returns the winner id when a concurrent delivery wins the insert', async () => {
+      await seedInbox()
+      await storeIncomingSms(sms())
+      const row = await prisma.phoneMessage.findFirstOrThrow()
+      vi.spyOn(prisma.phoneMessage, 'findUnique').mockResolvedValueOnce(null)
+
+      expect(await storeIncomingSms(sms())).toEqual({
+        outcome: 'duplicate',
+        messageId: row.id,
+        needsEnrichment: true,
+      })
+    })
+
+    it('has no message id for a dropped text or an unknown number', async () => {
+      await seedInbox()
+      useQuota(false)
+      expect(await storeIncomingSms(sms())).toEqual({ outcome: 'dropped', messageId: null, needsEnrichment: false })
+
+      expect(await storeIncomingSms(sms({ to: '+14155550177' }))).toEqual({
+        outcome: 'no-inbox',
+        messageId: null,
+        needsEnrichment: false,
+      })
+    })
   })
 })

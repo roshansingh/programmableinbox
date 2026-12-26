@@ -28,7 +28,14 @@ async function msg(
   inbox: Inbox,
   from: string,
   at: string,
-  over: { body?: string; isRead?: boolean; deletedAt?: Date | null; mediaCount?: number } = {},
+  over: {
+    body?: string
+    isRead?: boolean
+    deletedAt?: Date | null
+    mediaCount?: number
+    categories?: string[]
+    metadata?: object
+  } = {},
 ) {
   seq += 1
   return prisma.phoneMessage.create({
@@ -43,6 +50,8 @@ async function msg(
       threadId: `${inbox.id}:${from}`,
       isRead: over.isRead ?? false,
       deletedAt: over.deletedAt ?? null,
+      categories: over.categories ?? [],
+      ...(over.metadata ? { metadata: over.metadata } : {}),
       createdAt: new Date(at),
     },
   })
@@ -133,10 +142,23 @@ describe('GET /api/app/phoneInbox/[id]/messages (threads)', () => {
 
     expect(Object.keys(data.threads[0]).sort()).toEqual(
       [
-        'body', 'createdAt', 'extractedOtp', 'from', 'id', 'isRead', 'mediaCount',
+        'body', 'categories', 'createdAt', 'extractedOtp', 'from', 'id', 'isRead', 'mediaCount', 'metadata',
         'phoneInboxId', 'threadCount', 'threadId', 'to', 'unreadCount',
       ].sort(),
     )
+  })
+
+  it('publishes categories and link metadata on the thread row, and not enrichedAt', async () => {
+    const a = await createOrgWithUser()
+    const inbox = await seedInbox(a.org.id, a.user.id)
+    const metadata = { links: [{ url: 'https://a.example/x', label: null, isCta: true, ctaConfidence: 'high' }], timestamps: ['9am'] }
+    await msg(inbox, '32665', '2026-11-01T10:00:00Z', { categories: ['Security'], metadata })
+
+    const { data } = await (await list(inbox.id, a.token)).json()
+
+    expect(data.threads[0].categories).toEqual(['Security'])
+    expect(data.threads[0].metadata).toEqual(metadata)
+    expect(data.threads[0]).not.toHaveProperty('enrichedAt')
   })
 
   it('is 404 for another organization, an unknown id and a released number', async () => {
@@ -193,6 +215,22 @@ describe('GET /api/app/phoneInbox/[id]/messages?threadId=', () => {
       'm4', 'm3', 'm2', 'm1', 'm0',
     ])
     expect(second.hasMore).toBe(false)
+  })
+
+  it('publishes categories and metadata on each thread message', async () => {
+    const a = await createOrgWithUser()
+    const inbox = await seedInbox(a.org.id, a.user.id)
+    const metadata = { links: [], timestamps: ['9am'] }
+    await msg(inbox, '32665', '2026-11-01T10:00:00Z', { categories: ['Security'], metadata })
+    await msg(inbox, '32665', '2026-11-01T11:00:00Z')
+
+    const { data } = await (
+      await list(inbox.id, a.token, `?threadId=${encodeURIComponent(`${inbox.id}:32665`)}`)
+    ).json()
+
+    expect(data.messages.map((m: { categories: string[] }) => m.categories)).toEqual([[], ['Security']])
+    expect(data.messages[1].metadata).toEqual(metadata)
+    expect(data.messages[0].metadata).toBeNull()
   })
 
   it("does not return another inbox's thread", async () => {

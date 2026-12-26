@@ -13,6 +13,8 @@ type PhoneMessageRow = {
   mediaCount: number
   threadId: string
   extractedOtp: string | null
+  categories: string[]
+  metadata: unknown
   isRead: boolean
   createdAt: Date
 }
@@ -27,6 +29,8 @@ export function serializeAppPhoneMessage(message: PhoneMessageRow) {
     mediaCount: message.mediaCount,
     threadId: message.threadId,
     extractedOtp: message.extractedOtp,
+    categories: message.categories,
+    metadata: message.metadata ?? null,
     isRead: message.isRead,
     createdAt: message.createdAt.toISOString(),
   }

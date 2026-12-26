@@ -47,6 +47,21 @@ describe('AnthropicAdapter', () => {
     expect(result.ctaJudgments).toEqual([{ i: 0, isCta: true }])
   })
 
+  it('sends an SMS prompt and no subject line when the channel is sms (#146)', async () => {
+    mockCreate.mockResolvedValue({
+      stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', name: 'enrich_email', input: { categories: [], ctaJudgments: [], timestamps: [] } }],
+    })
+
+    const { AnthropicAdapter } = await import('../providers/anthropic')
+    const adapter = new AnthropicAdapter('test-key')
+    await adapter.enrich('', 'body', [], { channel: 'sms' })
+
+    const call = mockCreate.mock.calls[0][0]
+    expect(call.system).toMatch(/text message analysis assistant/)
+    expect(call.messages[0].content).toMatch(/^Message:/)
+  })
+
   it('includes the candidate links, numbered by index, in the user message sent to the model', async () => {
     mockCreate.mockResolvedValue({
       stop_reason: 'tool_use',

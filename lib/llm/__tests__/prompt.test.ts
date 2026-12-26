@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSystemPrompt } from '../prompt'
+import { buildSystemPrompt, buildUserMessage } from '../prompt'
 import { EMAIL_CATEGORIES, EMAIL_CATEGORY_DEFINITIONS } from '../types'
 
 /** The lines the model reads as its category menu: everything between the heading and RULES. */
@@ -28,6 +28,42 @@ describe('buildSystemPrompt category definitions', () => {
 
   it('shows the same category menu whether or not a code is being requested, so labels do not depend on that question', () => {
     expect(categoryMenu(buildSystemPrompt({ extractOtp: true }))).toEqual(categoryMenu(buildSystemPrompt()))
+  })
+})
+
+describe('channel-aware prompt (#146)', () => {
+  it('is identical for no channel and for the email channel', () => {
+    expect(buildSystemPrompt({ channel: 'email' })).toBe(buildSystemPrompt({}))
+    expect(buildSystemPrompt({ channel: 'email', extractOtp: true })).toBe(buildSystemPrompt({ extractOtp: true }))
+  })
+
+  it('opens an SMS prompt as a text message analysis assistant', () => {
+    expect(buildSystemPrompt({ channel: 'sms' })).toMatch(/^You are a text message analysis assistant\./)
+  })
+
+  it('keeps the same category menu for SMS', () => {
+    expect(categoryMenu(buildSystemPrompt({ channel: 'sms' }))).toEqual(categoryMenu(buildSystemPrompt()))
+  })
+
+  it('says message, not email, anywhere in the SMS prompt, including the OTP rule', () => {
+    const prompt = buildSystemPrompt({ channel: 'sms', extractOtp: true })
+    expect(prompt).toMatch(/copied exactly as printed in the text message/)
+    // "Verify Email" in the CTA example is a button label, not the channel.
+    expect(prompt.replace('"Verify Email"', '')).not.toMatch(/\bemail\b/i)
+  })
+})
+
+describe('buildUserMessage', () => {
+  it('keeps the email form with a Subject line', () => {
+    expect(buildUserMessage('Hi', 'hello', [])).toBe('Subject: Hi\n\nBody:\nhello')
+    expect(buildUserMessage('Hi', 'hello', [], 'email')).toBe('Subject: Hi\n\nBody:\nhello')
+  })
+
+  it('has no Subject line for SMS and starts with Message:', () => {
+    const msg = buildUserMessage('', 'hello', [{ url: 'https://a.example/x' }], 'sms')
+    expect(msg).not.toMatch(/Subject:/)
+    expect(msg.startsWith('Message:\nhello')).toBe(true)
+    expect(msg).toContain('0: https://a.example/x')
   })
 })
 

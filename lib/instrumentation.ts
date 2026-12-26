@@ -27,4 +27,14 @@ export async function register() {
     // Don't throw — allow the server to start even if worker initialization fails.
     // The worker will be retried on the first health check.
   }
+
+  // SMS enrichment (#146) rides the same flag, and only runs when SMS is on.
+  if (!config.sms.enabled) return
+  try {
+    const { startSmsEnrichmentWorker } = await import('@/lib/sms/enrichment-worker')
+    await startSmsEnrichmentWorker()
+    logger.info('[instrumentation] SMS enrichment worker initialized')
+  } catch (error) {
+    logger.error({ error }, '[instrumentation] Failed to initialize SMS enrichment worker')
+  }
 }

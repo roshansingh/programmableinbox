@@ -35,6 +35,8 @@ function message(over: Record<string, unknown> = {}) {
     mediaCount: 0,
     threadId: `${INBOX_ID}:32665`,
     extractedOtp: null,
+    categories: [],
+    metadata: null,
     isRead: false,
     createdAt: '2026-11-02T10:00:00.000Z',
     ...over,
@@ -533,5 +535,100 @@ describe('PhoneMessagesPage', () => {
     expect(screen.queryByPlaceholderText(/type a message/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^send$/i })).not.toBeInTheDocument()
     expect(screen.getByText(/receive-only/i)).toBeInTheDocument()
+  })
+
+  describe('enrichment (#146)', () => {
+    const enriched = {
+      categories: ['Security'],
+      extractedOtp: '482913',
+      metadata: { links: [{ url: 'https://a.example/verify', isCta: true }], timestamps: [] },
+    }
+
+    it('shows up to three category badges on a thread row', async () => {
+      serve({ threads: [thread({ categories: ['Security', 'Urgent', 'Finance', 'Travel'] })] })
+      render(<PhoneMessagesPage />)
+
+      const badges = await screen.findByTestId('thread-categories')
+
+      expect(within(badges).getAllByText(/./).map((b) => b.textContent)).toEqual(['Security', 'Urgent', 'Finance'])
+    })
+
+    it('shows no badges for a thread whose message has no categories', async () => {
+      serve()
+      render(<PhoneMessagesPage />)
+      await screen.findByText('Your code is 481516')
+
+      expect(screen.queryByTestId('thread-categories')).not.toBeInTheDocument()
+    })
+
+    it('shows the newest message enrichment in a panel: categories, a copyable code and its links', async () => {
+      serve({
+        messages: [
+          message({ id: 'b', body: 'newest', ...enriched }),
+          message({ id: 'a', body: 'older', createdAt: '2026-11-02T09:00:00.000Z' }),
+        ],
+      })
+      const { user } = render(<PhoneMessagesPage />)
+      await user.click(await screen.findByText('Your code is 481516'))
+
+      const panel = await screen.findByRole('complementary', { name: /enrichment/i })
+      expect(within(panel).getByText('Security')).toBeInTheDocument()
+      expect(within(panel).getByText('482913')).toBeInTheDocument()
+      expect(within(panel).getByText(/a\.example\/verify/)).toBeInTheDocument()
+      await user.click(within(panel).getByRole('button', { name: /copy otp/i }))
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('482913')
+    })
+
+    it('moves the panel to a bubble the user clicks, and marks that bubble selected', async () => {
+      serve({
+        messages: [
+          message({ id: 'b', body: 'newest', ...enriched }),
+          message({
+            id: 'a',
+            body: 'older',
+            createdAt: '2026-11-02T09:00:00.000Z',
+            categories: ['Promotions'],
+          }),
+        ],
+      })
+      const { user } = render(<PhoneMessagesPage />)
+      await user.click(await screen.findByText('Your code is 481516'))
+      await screen.findByRole('complementary', { name: /enrichment/i })
+      expect(screen.getByRole('button', { name: /newest/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: /older/ })).toHaveAttribute('aria-pressed', 'false')
+
+      await user.click(screen.getByRole('button', { name: /older/ }))
+
+      expect(screen.getByRole('button', { name: /older/ })).toHaveAttribute('aria-pressed', 'true')
+      const panel = screen.getByRole('complementary', { name: /enrichment/i })
+      expect(within(panel).getByText('Promotions')).toBeInTheDocument()
+      expect(within(panel).queryByText('Security')).not.toBeInTheDocument()
+    })
+
+    it('renders no panel and no empty headings for a message with no enrichment', async () => {
+      serve()
+      const { user } = render(<PhoneMessagesPage />)
+      await user.click(await screen.findByText('Your code is 481516'))
+      await screen.findByTestId('thread-messages')
+
+      expect(screen.queryByRole('complementary', { name: /enrichment/i })).not.toBeInTheDocument()
+      expect(screen.queryByText('Categories')).not.toBeInTheDocument()
+    })
+
+    it('selects the newest message again when another thread is opened', async () => {
+      serve({
+        threads: [thread(), thread({ id: 'm2', from: '99999', threadId: `${INBOX_ID}:99999`, body: 'other thread' })],
+        messages: [
+          message({ id: 'b', body: 'newest', ...enriched }),
+          message({ id: 'a', body: 'older', createdAt: '2026-11-02T09:00:00.000Z' }),
+        ],
+      })
+      const { user } = render(<PhoneMessagesPage />)
+      await user.click(await screen.findByText('Your code is 481516'))
+      await user.click(await screen.findByRole('button', { name: /older/ }))
+      await user.click(screen.getByText('other thread'))
+
+      await waitFor(() => expect(screen.getByRole('button', { name: /newest/ })).toHaveAttribute('aria-pressed', 'true'))
+    })
   })
 })

@@ -3,6 +3,7 @@ import { withPublic } from '@/lib/auth/with-auth'
 import { ConfigError, requireSms } from '@/lib/config'
 import logger from '@/lib/logger'
 import { storeIncomingSms } from '@/lib/services/phone-ingest'
+import { scheduleSmsEnrichment } from '@/lib/sms/schedule-enrichment'
 import { parseInboundSms, smsWebhookUrl, verifyTwilioSignature } from '@/lib/sms/webhook'
 
 /** Far above any real Twilio delivery (a few hundred bytes to a few KB). */
@@ -103,13 +104,26 @@ export const POST = withPublic(async (request: NextRequest) => {
     return NextResponse.json({ message: 'Missing MessageSid, From or To' }, { status: 400 })
   }
 
+  let stored: Awaited<ReturnType<typeof storeIncomingSms>>
   try {
-    await storeIncomingSms(message)
+    stored = await storeIncomingSms(message)
   } catch (error) {
     // The service logs a failed insert, but a failure before it (the lookup, the
     // plan, the quota) escapes unlogged; without this an outage is a bare 500.
     logger.error({ error, messageSid: message.externalId }, 'Failed to process inbound SMS')
     return NextResponse.json({ message: 'Webhook processing failed' }, { status: 500 })
+  }
+
+  // The text is stored, so nothing below may change the answer: enrichment is a
+  // bonus that must not turn a safe delivery into a 500 (#146). A re-delivery of a
+  // text that was never enriched schedules again, which covers an earlier failed
+  // enqueue.
+  if (stored.needsEnrichment && stored.messageId) {
+    try {
+      await scheduleSmsEnrichment(stored.messageId)
+    } catch (error) {
+      logger.error({ error, messageSid: message.externalId }, 'Failed to schedule SMS enrichment')
+    }
   }
 
   return emptyTwiml()
