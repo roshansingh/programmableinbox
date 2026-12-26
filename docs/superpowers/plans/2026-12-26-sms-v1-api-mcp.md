@@ -8,13 +8,13 @@
 
 ## Decisions (mine, to be confirmed in the PR)
 
-1. **`search_messages` filters are `q`, `from`, `categories` — no `tags`.** Phone messages have no tags and no search vector. `q` is a case-insensitive *substring* of the body (Prisma `contains`, which escapes `%`/`_`), not full text. REST `tags` is a 400, the MCP tool has no `tags` argument. The same `parseMessageSearch` parser supplies caps and the grouped+search 400, so the two channels cannot drift on those.
-2. **Thread order matches email: a `threadId` listing is oldest-first**, the inbox-wide listing newest-first, one cursor contract. (The dashboard's own route is newest-first for its paging UI; the external surface follows email so a client written for one works for the other.)
+1. **`search_messages` filters are `q`, `from`, `categories` — no `tags`.** Phone messages have no tags and no search vector. `q` is a case-insensitive *substring* of the body (Prisma `contains` plus a hand-written LIKE escape (`contains` passes `%`/`_` through as wildcards)), not full text. REST `tags` is a 400, the MCP tool has no `tags` argument. The same `parseMessageSearch` parser supplies caps and the grouped+search 400, so the two channels cannot drift on those.
+2. **A `threadId` listing is newest-first, unlike email.** Reversed after review: a text thread is one sender for the life of the number, so oldest-first buries the latest code. `get_thread` takes a `cursor`.
 3. **`metadata` is not published**, matching email, where link metadata is worker output outside the public contract. `categories` and `extractedOtp` are.
 4. **Public inbox shape omits `capabilities`, `userId` and the provider id**; keeps `status` (`pending` | `active`), because a `pending` number discards texts and a client must be able to tell.
 5. **Scopes are not added to `DEFAULT_API_KEY_SCOPES`.** A new key stays email-only until someone ticks the SMS boxes.
 6. **Guard 1 needs no change**: every route here is GET. Guard 6 and the docs route move to the merged spec so the phone paths are checked.
-8. **`pibx_sms_*` tools are registered only for a key that holds the scope the tool needs.** Email registers all its tools for every key and refuses at call time; doing that here would add six tool descriptions to the context of every existing email-only connection. A key with `sms_messages:read` alone sees the five message tools and not `list_inboxes`. Calls to a tool the key cannot reach are still refused with the same corrective text, in case a client cached a list.
+8. **`pibx_sms_*` tools are registered only for a key that holds the scope the tool needs.** Email registers all its tools for every key and refuses at call time; doing that here would add six tool descriptions to the context of every existing email-only connection. A key with `sms_messages:read` alone sees the five message tools and not `list_inboxes`. A call to an unlisted tool is answered by the SDK as unknown; the per-tool `authorize` is a second check.
 7. **Generated SDKs are not regenerated** (needs a JDK, publishing is deferred); the phone paths reach `sdk/openapi.json` on the next `npm run sdk:export-spec`. Hand-written `x-codeSamples` are omitted for the same reason.
 
 ## Global Constraints

@@ -166,9 +166,10 @@ export async function markThreadRead(
 // External reads (#148): GET /api/v1/phoneInbox and the pibx_sms_* MCP tools.
 //
 // Same contract as the email equivalents in `email-inbox.ts` so a client written
-// for one works for the other: one cursor, an inbox listing newest first, a
-// thread listing oldest first (the dashboard route above pages a thread newest
-// first because its UI loads older messages on demand; this surface does not).
+// for one works for the other: one cursor and an inbox listing newest first. A
+// thread listing is also newest first, which deliberately differs from email:
+// a text thread is one sender over the life of the number, so the newest texts
+// must be on the first page (as on the dashboard route above).
 // ---------------------------------------------------------------------------
 
 export type ListPhoneMessagesOptions = {
@@ -217,9 +218,9 @@ export async function listPhoneMessages(
     return { messages: result.rows, nextCursor: result.nextCursor, hasMore: result.hasMore }
   }
 
-  // A thread reads top to bottom, an inbox newest first. The cursor comparison
-  // must flip with the order or pagination skips or repeats rows.
-  const asc = Boolean(opts.threadId)
+  // Always newest first, a thread included. Unlike an email thread (one
+  // conversation), a text thread is one sender for as long as the number is held,
+  // so oldest-first would bury the latest code under months of old ones.
 
   const where: Prisma.PhoneMessageWhereInput = { phoneInboxId: inboxId, deletedAt: null }
   if (opts.threadId) where.threadId = opts.threadId
@@ -240,21 +241,16 @@ export async function listPhoneMessages(
   if (filters.length > 0) where.AND = filters
 
   if (opts.cursor) {
-    where.OR = asc
-      ? [
-          { createdAt: { gt: opts.cursor.createdAt } },
-          { createdAt: opts.cursor.createdAt, id: { gt: opts.cursor.id } },
-        ]
-      : [
-          { createdAt: { lt: opts.cursor.createdAt } },
-          { createdAt: opts.cursor.createdAt, id: { lt: opts.cursor.id } },
-        ]
+    where.OR = [
+      { createdAt: { lt: opts.cursor.createdAt } },
+      { createdAt: opts.cursor.createdAt, id: { lt: opts.cursor.id } },
+    ]
   }
 
   const rows = await prisma.phoneMessage.findMany({
     where,
     select: MESSAGE_SELECT,
-    orderBy: [{ createdAt: asc ? 'asc' : 'desc' }, { id: asc ? 'asc' : 'desc' }],
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: opts.limit + 1,
   })
   const result = page(rows, opts.limit)

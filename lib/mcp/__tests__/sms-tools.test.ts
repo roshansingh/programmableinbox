@@ -357,7 +357,7 @@ describe('pibx_sms_get_message', () => {
 })
 
 describe('pibx_sms_get_thread', () => {
-  it('asks the service for one thread, which orders it oldest first', async () => {
+  it('asks the service for one thread, which orders it newest first', async () => {
     await call('pibx_sms_get_thread', { inboxId: INBOX_ID, threadId: 't1', limit: 10 })
 
     expect(listPhoneMessagesMock).toHaveBeenCalledWith(ORG_SCOPE, INBOX_ID, {
@@ -367,6 +367,23 @@ describe('pibx_sms_get_thread', () => {
       grouped: false,
       search: null,
     })
+  })
+
+  it('accepts the nextCursor it returns, so a long thread can be paged', async () => {
+    expect(jsonSchemaOf('pibx_sms_get_thread').properties).toHaveProperty('cursor')
+
+    const cursor = encodeCursor({ createdAt: new Date('2026-12-01T00:00:00Z'), id: MSG_ID })
+    await call('pibx_sms_get_thread', { inboxId: INBOX_ID, threadId: 't1', cursor })
+
+    expect(listPhoneMessagesMock.mock.calls[0][2].cursor).toMatchObject({ id: MSG_ID })
+  })
+
+  it('refuses an unusable cursor like the listing tools do', async () => {
+    const bad = encodeCursor({ createdAt: new Date(), id: 'nope' })
+    const result = await call('pibx_sms_get_thread', { inboxId: INBOX_ID, threadId: 't1', cursor: bad })
+
+    expect(result.isError).toBe(true)
+    expect(listPhoneMessagesMock).not.toHaveBeenCalled()
   })
 })
 

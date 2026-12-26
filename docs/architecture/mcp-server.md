@@ -93,7 +93,7 @@ text has nothing to call that spends money. Three differences from email:
 
 - **Registered per key.** `smsToolsFor(scopes)` lists only the tools whose scope the key holds.
   Email lists every tool and refuses at call time; doing that here would add six descriptions to
-  every existing email-only connection's context. A call to an unlisted tool is still refused.
+  every existing email-only connection's context. A call to an unlisted tool is answered by the SDK as an unknown tool, never with data.
 - **`q` is a substring, there are no tags.** A phone message has no search vector, so `q` is a
   case-insensitive substring of the body (LIKE-escaped by hand: Prisma's `contains` passes `%` and
   `_` through as wildcards). `lib/sms/search-params.ts` wraps the shared parser, keeping its caps

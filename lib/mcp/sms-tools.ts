@@ -122,7 +122,7 @@ function inboxNotFound(inboxId: string): ToolInputError {
   // Identical whether the inbox does not exist, belongs to another organization or
   // has been released.
   return new ToolInputError(
-    `No inbox with id "${inboxId}" is available to this API key. Call pibx_sms_list_inboxes to see the phone numbers it can read.`,
+    `No inbox with id "${inboxId}" is available to this API key. Check the id: pibx_sms_list_inboxes lists the phone numbers a key can read, if this key holds sms_inboxes:read.`,
   )
 }
 
@@ -164,7 +164,7 @@ const listMessagesTool: ToolDefinition = {
         threadId: {
           type: 'string',
           description:
-            'Restrict to one thread (one counterparty, such as a short code). Within a thread texts are returned oldest first.',
+            'Restrict to one thread (one counterparty, such as a short code). Texts are newest first, a thread included.',
         },
         grouped: {
           type: 'boolean',
@@ -312,7 +312,13 @@ const getMessageTool: ToolDefinition = {
     }),
 }
 
-type GetThreadArgs = { inboxId: string; threadId: string; limit?: number; response_format?: ResponseFormat }
+type GetThreadArgs = {
+  inboxId: string
+  threadId: string
+  limit?: number
+  cursor?: string
+  response_format?: ResponseFormat
+}
 
 const getThreadTool: ToolDefinition = {
   name: 'pibx_sms_get_thread',
@@ -320,7 +326,7 @@ const getThreadTool: ToolDefinition = {
   config: {
     title: 'Read a whole thread',
     description:
-      'Returns the texts of one thread (one counterparty), oldest first, so the conversation reads top to bottom. Replaces listing a thread and then fetching each text.',
+      'Returns the texts of one thread (one counterparty), newest first, so the latest code is on the first page however long the thread is. Page back through older texts with cursor. Replaces listing a thread and then fetching each text.',
     inputSchema: fromJsonSchema<GetThreadArgs>({
       type: 'object',
       properties: {
@@ -330,6 +336,7 @@ const getThreadTool: ToolDefinition = {
           description: 'The thread id, from the threadId field of any text in it.',
         },
         limit: LIMIT,
+        cursor: CURSOR,
         response_format: RESPONSE_FORMAT,
       },
       required: ['inboxId', 'threadId'],
@@ -344,7 +351,7 @@ const getThreadTool: ToolDefinition = {
 
       const result = await listPhoneMessages(scope, typed.inboxId, {
         limit: clampLimit(typed.limit),
-        cursor: null,
+        cursor: cursorArg(typed.cursor),
         threadId: threadIdArg(typed.threadId),
         grouped: false,
         search: null,
@@ -433,9 +440,10 @@ export const SMS_TOOLS: readonly ToolDefinition[] = [
  * Email registers every tool for every key and refuses at call time. Doing the
  * same here would put six more tool descriptions in the context of every
  * existing email-only connection, which costs tokens on each request and changes
- * what those clients see for no benefit. A call to a tool the key cannot use is
- * still refused with a corrective message (`authorize`), for a client that cached
- * an older list.
+ * what those clients see for no benefit. A call to a tool the key was not
+ * shown is answered by the SDK as an unknown tool, never with data. `authorize`
+ * inside each tool is a second check that cannot be reached through the route
+ * today; it stays so a tool cannot be exposed later without one.
  */
 export function smsToolsFor(scopes: readonly string[]): readonly ToolDefinition[] {
   const held = new Set(scopes.map(resolveScope))

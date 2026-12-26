@@ -90,7 +90,7 @@ describe('listPhoneMessages', () => {
     expect(second?.nextCursor).toBeNull()
   })
 
-  it('returns a thread oldest first, like email, and pages forwards', async () => {
+  it('returns a thread newest first, so the latest texts are on the first page, and pages backwards', async () => {
     const a = await createOrgWithUser()
     const inbox = await seedInbox(a.org.id, a.user.id)
     const scope = await scopeFor(a.org.id, a.user.id)
@@ -98,17 +98,37 @@ describe('listPhoneMessages', () => {
     await msg(inbox, '11111', '2026-12-01T10:30:00Z', { body: 'other thread' })
     await msg(inbox, '32665', '2026-12-01T11:00:00Z', { body: 'b' })
     await msg(inbox, '32665', '2026-12-01T12:00:00Z', { body: 'c' })
+    await msg(inbox, '32665', '2026-12-01T13:00:00Z', { body: 'gone', deletedAt: new Date() })
 
     const threadId = `${inbox.id}:32665`
     const first = await listPhoneMessages(scope, inbox.id, { limit: 2, cursor: null, threadId })
-    expect(first?.messages.map((m) => m.body)).toEqual(['a', 'b'])
+    expect(first?.messages.map((m) => m.body)).toEqual(['c', 'b'])
 
     const second = await listPhoneMessages(scope, inbox.id, {
       limit: 2,
       cursor: decodeCursor(first!.nextCursor!),
       threadId,
     })
-    expect(second?.messages.map((m) => m.body)).toEqual(['c'])
+    expect(second?.messages.map((m) => m.body)).toEqual(['a'])
+  })
+
+  it('pages the grouped view with a cursor', async () => {
+    const a = await createOrgWithUser()
+    const inbox = await seedInbox(a.org.id, a.user.id)
+    const scope = await scopeFor(a.org.id, a.user.id)
+    await msg(inbox, '1', '2026-12-01T10:00:00Z', { body: 'one' })
+    await msg(inbox, '2', '2026-12-01T11:00:00Z', { body: 'two' })
+    await msg(inbox, '3', '2026-12-01T12:00:00Z', { body: 'three' })
+
+    const first = await listPhoneMessages(scope, inbox.id, { limit: 2, cursor: null, grouped: true })
+    expect(first?.messages.map((m) => m.body)).toEqual(['three', 'two'])
+
+    const second = await listPhoneMessages(scope, inbox.id, {
+      limit: 2,
+      cursor: decodeCursor(first!.nextCursor!),
+      grouped: true,
+    })
+    expect(second?.messages.map((m) => m.body)).toEqual(['one'])
   })
 
   it('groups to one head per counterparty with threadCount', async () => {
@@ -217,8 +237,8 @@ describe('listPhoneMessages', () => {
         threadId: `${inbox.id}:32665`,
       })
       expect(result?.messages.map((m) => m.body)).toEqual([
-        'Your Google verification code is 482913.',
         'plain note',
+        'Your Google verification code is 482913.',
       ])
     })
   })

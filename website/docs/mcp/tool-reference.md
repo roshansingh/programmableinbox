@@ -35,7 +35,7 @@ through MCP.
 | `pibx_sms_list_messages` | List texts on a number, optionally grouped into threads | `sms_messages:read` |
 | `pibx_sms_search_messages` | Search texts by body, sender, or category | `sms_messages:read` |
 | `pibx_sms_get_message` | Fetch one text in full | `sms_messages:read` |
-| `pibx_sms_get_thread` | Fetch every text from one sender, oldest first | `sms_messages:read` |
+| `pibx_sms_get_thread` | Fetch the texts from one sender, newest first, paging back with a cursor | `sms_messages:read` |
 | `pibx_sms_get_latest_otp` | Fetch the most recent one-time code texted to a number | `sms_messages:read` |
 
 These tools only appear in your client when the key holds the scope they need,

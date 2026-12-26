@@ -103,8 +103,8 @@ export const phonePaths = {
       summary: 'Get messages from a phone inbox',
       description:
         'Returns the texts a phone inbox received, newest first, with cursor pagination and optional '
-        + 'filtering. With `threadId` the thread is returned oldest first, so a conversation reads top to '
-        + 'bottom. A thread is one counterparty (a sender such as `32665`). '
+        + 'filtering. With `threadId` only that thread is returned, still newest first (unlike email): a '
+        + 'thread is one sender for the life of the number, so the latest texts must come first. '
         + 'Requires API key with `sms_messages:read` scope.',
       operationId: 'getPhoneInboxMessages',
       tags: TAGS,
@@ -137,7 +137,7 @@ export const phonePaths = {
           in: 'query',
           description:
             'If true, returns only the latest text per thread, with `threadCount`. '
-            + 'Cannot be combined with any search parameter — the combination returns 400.',
+            + 'Cannot be combined with any search parameter — the combination returns 400. Ignored when `threadId` is set, in which case search is allowed.',
           required: false,
           schema: { type: 'boolean' },
         },
@@ -297,7 +297,7 @@ export const phonePaths = {
             },
           },
         },
-        '400': errorResponse('Bad request - withinMinutes out of range, or from over the length cap'),
+        '400': errorResponse('Bad request - withinMinutes out of range, or from over the length cap or containing a NUL character'),
         '401': UNAUTHORIZED,
         '403': errorResponse('Forbidden - API key lacks required scope (sms_messages:read)'),
         '404': errorResponse(

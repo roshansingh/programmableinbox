@@ -185,14 +185,27 @@ describe('GET /api/v1/phoneInbox/[id]/messages', () => {
     expect(second.nextCursor).toBeNull()
   })
 
-  it('returns a thread oldest first', async () => {
+  it('returns a thread newest first and never a deleted text', async () => {
     const a = await setup()
     await msg(a.inbox, '32665', '2026-12-01T10:00:00Z', { body: 'a' })
     await msg(a.inbox, '11111', '2026-12-01T10:30:00Z', { body: 'x' })
     await msg(a.inbox, '32665', '2026-12-01T11:00:00Z', { body: 'b' })
+    await msg(a.inbox, '32665', '2026-12-01T12:00:00Z', { body: 'gone', deletedAt: new Date() })
 
     const res = await list(a, `?threadId=${encodeURIComponent(`${a.inbox.id}:32665`)}`)
-    expect((await res.json()).data.messages.map((m: { body: string }) => m.body)).toEqual(['a', 'b'])
+    expect((await res.json()).data.messages.map((m: { body: string }) => m.body)).toEqual(['b', 'a'])
+  })
+
+  it('pages the grouped view with a cursor', async () => {
+    const a = await setup()
+    await msg(a.inbox, '1', '2026-12-01T10:00:00Z', { body: 'one' })
+    await msg(a.inbox, '2', '2026-12-01T11:00:00Z', { body: 'two' })
+
+    const first = (await (await list(a, '?grouped=true&limit=1')).json()).data
+    expect(first.messages.map((m: { body: string }) => m.body)).toEqual(['two'])
+
+    const second = (await (await list(a, `?grouped=true&limit=1&cursor=${encodeURIComponent(first.nextCursor)}`)).json()).data
+    expect(second.messages.map((m: { body: string }) => m.body)).toEqual(['one'])
   })
 
   it('groups by counterparty with threadCount', async () => {
@@ -283,6 +296,14 @@ describe('GET /api/v1/phoneInbox/[id]/messages', () => {
 
     const notAUuid = encodeCursor({ createdAt: new Date(), id: 'nope' })
     expect((await list(a, `?cursor=${encodeURIComponent(notAUuid)}`)).status).toBe(400)
+
+    // A valid id with an instant outside what timestamptz can hold.
+    const farFuture = encodeCursor({
+      createdAt: new Date(253_402_300_800_000),
+      id: '0197b8e0-6c1a-7a3e-8f10-2b4c5d6e7f80',
+    })
+    expect((await list(a, `?cursor=${encodeURIComponent(farFuture)}`)).status).toBe(400)
+    expect((await list(a, `?grouped=true&cursor=${encodeURIComponent(farFuture)}`)).status).toBe(400)
   })
 
   it('is 404 for another organization, a released number and a malformed id', async () => {

@@ -128,9 +128,11 @@ describe('pibx_sms_* over MCP', () => {
     const names: string[] = listed.result.tools.map((t: { name: string }) => t.name)
     expect(names.some((n) => n.startsWith('pibx_sms_'))).toBe(false)
 
-    // A client that cached an older list still gets a refusal, not data.
+    // A client that cached an older list gets "unknown tool" from the SDK, never data.
     const refused = await callTool(rawKey, 'pibx_sms_get_latest_otp', { inboxId: inbox.id })
     expect(JSON.stringify(refused)).not.toContain('222222')
+    expect(JSON.stringify(refused)).toMatch(/not found/i)
+    expect(refused.result?.content?.[0]?.text ?? refused.error?.message).toContain('pibx_sms_get_latest_otp')
   })
 
   it('rejects arguments the schema does not declare', async () => {
@@ -140,6 +142,9 @@ describe('pibx_sms_* over MCP', () => {
 
     const result = await callTool(rawKey, 'pibx_sms_search_messages', { inboxId: inbox.id, q: 'x', tags: ['t'] })
 
-    expect(result.result?.isError ?? true).toBe(true)
+    // The SDK rejects it as an input validation error before the handler runs.
+    const message = result.result?.content?.[0]?.text ?? result.error?.message ?? ''
+    expect(result.result?.isError === true || result.error !== undefined).toBe(true)
+    expect(message).toMatch(/input validation error/i)
   })
 })
