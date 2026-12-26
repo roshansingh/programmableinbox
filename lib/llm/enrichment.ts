@@ -1,10 +1,11 @@
 import { trace, SpanStatusCode } from '@opentelemetry/api'
 import { prisma } from '@/lib/db'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { CommercialProvider } from '@/lib/commercial/provider'
 import logger from '@/lib/logger'
 import { getProvider } from './factory'
 import { MAX_PROMPT_BODY_LENGTH } from './prompt'
-import type { EnrichmentMetadata, CandidateLink } from './types'
+import type { EnrichmentMetadata, CandidateLink, EnrichOptions } from './types'
 import type { ClassifiedLink } from '@/lib/email/cta-heuristic'
 import { acceptLlmOtp } from '@/lib/email/extract-otp'
 
@@ -49,6 +50,88 @@ function sanitizeCandidateForPrompt(link: ClassifiedLink): CandidateLink {
   return label ? { url, label } : { url }
 }
 
+/** What the engine needs from a stored row, whichever table it came from. */
+type EnrichTarget = {
+  subject: string
+  /** The text the model is shown (cut to MAX_PROMPT_BODY_LENGTH by the engine). */
+  text: string
+  extractedOtp: string | null
+  categories: string[]
+  metadata: unknown
+  organizationId: string
+}
+
+/**
+ * The seam between the shared engine and one message table. `classification` and
+ * `otp` return un-awaited Prisma operations so the engine can run them alone or
+ * together in one transaction.
+ */
+type EnrichStore = {
+  channel: 'email' | 'sms'
+  /** Extra options for the provider; email passes none, so its call is unchanged. */
+  providerOptions: Pick<EnrichOptions, 'channel'>
+  /** The row, or null when it is gone (or soft-deleted) and there is nothing to do. */
+  load(id: string): Promise<EnrichTarget | null>
+  /** True when there is nothing worth sending to a model (checked before quota is spent). */
+  isEmpty(target: EnrichTarget): boolean
+  classification(id: string, data: { categories: string[]; metadata: EnrichmentMetadata }): Prisma.PrismaPromise<unknown>
+  otp(id: string, code: string): Prisma.PrismaPromise<unknown>
+}
+
+const emailStore: EnrichStore = {
+  channel: 'email',
+  providerOptions: {},
+  async load(id) {
+    const message = await prisma.emailMessage.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        subject: true,
+        text: true,
+        bodyText: true,
+        extractedOtp: true,
+        categories: true,
+        metadata: true,
+        organizationId: true,
+      },
+    })
+    if (!message) return null
+    // `text` is the raw sender-provided plain-text MIME part and is empty
+    // for HTML-only mail; `bodyText` is derived at ingestion (route.ts) and
+    // falls back to HTML-extracted text in that case, so it's what actually
+    // contains content for those messages.
+    return { ...message, text: message.bodyText ?? message.text }
+  },
+  isEmpty: () => false,
+  classification: (id, data) => prisma.emailMessage.update({ where: { id }, data }),
+  otp: (id, code) => prisma.emailMessage.updateMany({ where: { id, extractedOtp: null }, data: { extractedOtp: code } }),
+}
+
+const phoneStore: EnrichStore = {
+  channel: 'sms',
+  providerOptions: { channel: 'sms' },
+  async load(id) {
+    const message = await prisma.phoneMessage.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        body: true,
+        extractedOtp: true,
+        categories: true,
+        metadata: true,
+        organizationId: true,
+        deletedAt: true,
+      },
+    })
+    if (!message || message.deletedAt !== null) return null
+    return { ...message, subject: '', text: message.body }
+  },
+  // An MMS with no text has nothing to classify.
+  isEmpty: (target) => target.text.trim() === '',
+  classification: (id, data) => prisma.phoneMessage.update({ where: { id }, data }),
+  otp: (id, code) => prisma.phoneMessage.updateMany({ where: { id, extractedOtp: null }, data: { extractedOtp: code } }),
+}
+
 /**
  * Best-effort LLM enrichment. Never throws (so it can't fail ingestion), but
  * returns whether the step is *settled*:
@@ -59,10 +142,20 @@ function sanitizeCandidateForPrompt(link: ClassifiedLink): CandidateLink {
  *              permanently skipped (F19).
  */
 export async function enrichMessage(messageId: string): Promise<boolean> {
+  return enrich(messageId, emailStore)
+}
+
+/** The same enrichment for a stored text message (#146); same contract as `enrichMessage`. */
+export async function enrichPhoneMessage(messageId: string): Promise<boolean> {
+  return enrich(messageId, phoneStore)
+}
+
+async function enrich(messageId: string, store: EnrichStore): Promise<boolean> {
   return tracer.startActiveSpan('llm.enrich_message', async (span) => {
     span.setAttribute('programmableinbox.message_id', messageId)
+    span.setAttribute('programmableinbox.channel', store.channel)
     try {
-      const settled = await enrichMessageInner(messageId)
+      const settled = await enrichMessageInner(messageId, store)
       span.setAttribute('programmableinbox.enrichment.settled', settled)
       if (!settled) {
         span.setStatus({ code: SpanStatusCode.ERROR, message: 'enrichment failed transiently' })
@@ -85,7 +178,7 @@ export async function enrichMessage(messageId: string): Promise<boolean> {
   })
 }
 
-async function enrichMessageInner(messageId: string): Promise<boolean> {
+async function enrichMessageInner(messageId: string, store: EnrichStore): Promise<boolean> {
   const provider = getProvider()
   if (!provider) {
     logger.info('[enrichMessage] skip: no provider (LLM_PROVIDER not set or unrecognised)')
@@ -93,19 +186,7 @@ async function enrichMessageInner(messageId: string): Promise<boolean> {
   }
 
   try {
-    const message = await prisma.emailMessage.findUnique({
-      where: { id: messageId },
-      select: {
-        id: true,
-        subject: true,
-        text: true,
-        bodyText: true,
-        extractedOtp: true,
-        categories: true,
-        metadata: true,
-        organizationId: true,
-      },
-    })
+    const message = await store.load(messageId)
     if (!message) {
       logger.info({ messageId }, '[enrichMessage] skip: message not found')
       return true
@@ -132,6 +213,12 @@ async function enrichMessageInner(messageId: string): Promise<boolean> {
     // deterministically-extracted links, for every plan.
     if (message.categories.length > 0) {
       logger.info({ messageId }, '[enrichMessage] skip: already enriched')
+      return true
+    }
+
+    // Nothing to classify (an MMS with no text): settled, and before quota is spent.
+    if (store.isEmpty(message)) {
+      logger.info({ messageId }, '[enrichMessage] skip: nothing to classify')
       return true
     }
 
@@ -186,7 +273,7 @@ async function enrichMessageInner(messageId: string): Promise<boolean> {
       // acceptLlmOtp below. buildUserMessage would truncate on its own, but
       // then the grounding check would run against a longer string than the
       // model was shown.
-      const promptText = (message.bodyText ?? message.text).slice(0, MAX_PROMPT_BODY_LENGTH)
+      const promptText = message.text.slice(0, MAX_PROMPT_BODY_LENGTH)
       // Only ask for an OTP when the ingestion-time regex found none.
       // extractedOtp is written once, at insert, by nothing but that regex
       // (see the write in app/api/webhooks/email/route.ts), so null here
@@ -194,6 +281,7 @@ async function enrichMessageInner(messageId: string): Promise<boolean> {
       const wantOtp = message.extractedOtp === null
       const result = await provider.enrich(message.subject, promptText, candidateLinksForPrompt, {
         extractOtp: wantOtp,
+        ...store.providerOptions,
       })
 
       // The system prompt requires "Always include at least one" category
@@ -251,12 +339,9 @@ async function enrichMessageInner(messageId: string): Promise<boolean> {
         return judgment ? { ...link, isCta: judgment.isCta, ctaConfidence: 'high' as const } : link
       })
 
-      const saveClassification = prisma.emailMessage.update({
-        where: { id: messageId },
-        data: {
-          categories: result.categories,
-          metadata: { links: mergedLinks, timestamps: result.timestamps },
-        },
+      const saveClassification = store.classification(messageId, {
+        categories: result.categories,
+        metadata: { links: mergedLinks, timestamps: result.timestamps },
       })
       if (recoveredOtp === null) {
         await saveClassification
@@ -277,10 +362,7 @@ async function enrichMessageInner(messageId: string): Promise<boolean> {
         // normal outcome (another job stored a code first), not a failure.
         await prisma.$transaction([
           saveClassification,
-          prisma.emailMessage.updateMany({
-            where: { id: messageId, extractedOtp: null },
-            data: { extractedOtp: recoveredOtp },
-          }),
+          store.otp(messageId, recoveredOtp),
         ])
       }
     } catch (error) {
