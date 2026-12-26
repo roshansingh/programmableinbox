@@ -6,25 +6,7 @@ import { clampLimit } from '@/lib/pagination/params'
 import { serializeAppPhoneMessage, serializeAppPhoneThread } from '@/lib/serializers/app/phone-message'
 import { listPhoneThreads, listThreadMessages, markThreadRead } from '@/lib/services/phone-message'
 import { toMessageReadScope, toOrgScope } from '@/lib/services/scope'
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/** Postgres stores years 4713 BC to 294276 AD; anything a real message could carry is far inside this. */
-const MAX_CURSOR_EPOCH_MS = 253_402_300_799_999 // 9999-12-31
-
-/**
- * `decodeCursor` checks the shape, not whether Postgres can use it: a non-UUID
- * id fails the `::uuid` cast and an instant outside timestamptz's range fails the
- * comparison, both as unhandled exceptions. Refused here as an invalid cursor.
- */
-function usable(cursor: DecodedCursor): boolean {
-  return UUID.test(cursor.id) && cursor.epochMs >= 0 && cursor.epochMs <= MAX_CURSOR_EPOCH_MS
-}
-
-/** Postgres rejects U+0000 in text, which would be a 500 for what is only a bad request. */
-function hasNul(value: string): boolean {
-  return value.includes('\u0000')
-}
+import { hasNul, isUuid, usableCursor } from '@/lib/sms/input-guards'
 
 /**
  * Without `threadId`: one row per counterparty, newest thread first. With it: that
@@ -33,7 +15,7 @@ function hasNul(value: string): boolean {
 export const GET = withUser<{ id: string }>(async (request, principal, { params }) => {
   const { id } = await params
   // Not a UUID can match nothing; saying so beats letting Postgres throw on the cast.
-  if (!UUID.test(id)) return jsonError('Not found', 404)
+  if (!isUuid(id)) return jsonError('Not found', 404)
 
   const { scope, error } = toOrgScope(principal)
   if (error) return error
@@ -53,7 +35,7 @@ export const GET = withUser<{ id: string }>(async (request, principal, { params 
     } catch {
       return jsonError('Invalid cursor', 400)
     }
-    if (!usable(cursor)) return jsonError('Invalid cursor', 400)
+    if (!usableCursor(cursor)) return jsonError('Invalid cursor', 400)
   }
 
   if (threadId) {
@@ -78,7 +60,7 @@ export const GET = withUser<{ id: string }>(async (request, principal, { params 
 /** Marks every message in one thread read (or unread). Body: `{ threadId, isRead }`. */
 export const PATCH = withUser<{ id: string }>(async (request, principal, { params }) => {
   const { id } = await params
-  if (!UUID.test(id)) return jsonError('Not found', 404)
+  if (!isUuid(id)) return jsonError('Not found', 404)
 
   let body: unknown
   try {
