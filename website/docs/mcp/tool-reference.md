@@ -5,8 +5,8 @@ title: Tool Reference
 
 # Tool Reference
 
-All eight tools are prefixed `pibx_email_`. Every tool call is scoped to the
-organization your API key belongs to, exactly like the REST API.
+The eight email tools are prefixed `pibx_email_`. Every tool call is scoped to
+the organization your API key belongs to, exactly like the REST API.
 
 | Tool | Does | Needs |
 |---|---|---|
@@ -22,6 +22,28 @@ organization your API key belongs to, exactly like the REST API.
 `pibx_email_search_messages` has no `grouped` argument — grouping and
 searching together isn't supported (see [Search](../using-programmableinbox/search)),
 so the combination isn't offered as an option in the first place.
+
+## SMS tools
+
+Six more tools, prefixed `pibx_sms_`, read the texts received by your phone
+numbers. They are read-only: you can't buy, release or send from a number
+through MCP.
+
+| Tool | Does | Needs |
+|---|---|---|
+| `pibx_sms_list_inboxes` | List your phone numbers | `sms_inboxes:read` |
+| `pibx_sms_list_messages` | List texts on a number, optionally grouped into threads | `sms_messages:read` |
+| `pibx_sms_search_messages` | Search texts by body, sender, or category | `sms_messages:read` |
+| `pibx_sms_get_message` | Fetch one text in full | `sms_messages:read` |
+| `pibx_sms_get_thread` | Fetch every text from one sender, oldest first | `sms_messages:read` |
+| `pibx_sms_get_latest_otp` | Fetch the most recent one-time code texted to a number | `sms_messages:read` |
+
+These tools only appear in your client when the key holds the scope they need,
+so a key without `sms_*` scopes sees exactly the tools listed above.
+
+Differences from the email tools: `q` is a case-insensitive substring of the
+text, not a full-text query, and there are no tags. `pibx_sms_search_messages`
+likewise has no `grouped` argument.
 
 ## Response size
 

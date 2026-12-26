@@ -28,6 +28,8 @@ need:
 | `email_inboxes:create` | claiming new inbox addresses |
 | `email_inboxes:update` | renaming inboxes |
 | `email_inboxes:delete` | deleting inboxes |
+| `sms_inboxes:read` | listing phone numbers (`pibx_sms_list_inboxes`) |
+| `sms_messages:read` | listing, searching, reading texts, and OTP (`pibx_sms_*`) |
 
 The full `sk_live_…` key is shown once, at creation — copy it then. See
 [multi-tenancy-and-api-keys.md](multi-tenancy-and-api-keys.md) for why these scopes are split
@@ -80,8 +82,27 @@ That property is the whole reason it's defensible to let a model choose which to
 
 ## Tools
 
-Six tools, all prefixed `pibx_email_`: `list_inboxes`, `list_messages`, `search_messages`,
-`get_message`, `get_thread`, `get_latest_otp`.
+Six read tools, all prefixed `pibx_email_`: `list_inboxes`, `list_messages`, `search_messages`,
+`get_message`, `get_thread`, `get_latest_otp` — plus the two write tools `create_inbox` and
+`update_inbox`.
+
+Six more, prefixed `pibx_sms_`, mirror the read tools for phone numbers (issue #148), in
+`lib/mcp/sms-tools.ts`. They are **read-only with no write counterpart at all**: the SMS epic is
+receive-only and a number is a recurring Twilio charge, so a model reading an attacker-controlled
+text has nothing to call that spends money. Three differences from email:
+
+- **Registered per key.** `smsToolsFor(scopes)` lists only the tools whose scope the key holds.
+  Email lists every tool and refuses at call time; doing that here would add six descriptions to
+  every existing email-only connection's context. A call to an unlisted tool is still refused.
+- **`q` is a substring, there are no tags.** A phone message has no search vector, so `q` is a
+  case-insensitive substring of the body (LIKE-escaped by hand: Prisma's `contains` passes `%` and
+  `_` through as wildcards). `lib/sms/search-params.ts` wraps the shared parser, keeping its caps
+  and the grouped-search 400, and adds a 400 for `tags` and for NUL bytes.
+- **No link metadata.** `metadata` is worker output and the public email contract omits it too, so
+  the SMS serializers do the same.
+
+`tools.ts` exports the shared helpers (`authorize`, `run`, `READ_ONLY`, the schema fragments) and
+`registerTools`, which both lists use.
 
 - **`search_messages` is a separate tool from `list_messages`, with no `grouped` argument.** The
   underlying parser rejects `grouped=true` combined with any search parameter (see

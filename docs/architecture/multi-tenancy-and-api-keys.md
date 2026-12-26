@@ -37,11 +37,13 @@ compute an `isOwner` flag, so actions that would 404 aren't rendered in the firs
 
 ### Scopes
 
-Exactly five: `email_inboxes:read`, `email_messages:read`, `email_inboxes:create`,
-`email_inboxes:update`, `email_inboxes:delete`. Checked against `API_KEY_SCOPE_SET` on creation.
-Every scope names its domain (`email_inboxes:*` rather than a bare `inboxes:*`) because
-`PhoneInbox` already exists in the schema, and an unprefixed name would eventually need renaming
-or would silently widen to cover the wrong resource.
+Exactly seven: `email_inboxes:read`, `email_messages:read`, `email_inboxes:create`,
+`email_inboxes:update`, `email_inboxes:delete`, `sms_inboxes:read`, `sms_messages:read`. Checked
+against `API_KEY_SCOPE_SET` on creation. Every scope names its domain (`email_inboxes:*` rather
+than a bare `inboxes:*`) because `PhoneInbox` already exists in the schema, and an unprefixed name
+would eventually need renaming or would silently widen to cover the wrong resource. The SMS
+scopes are read-only (#148) because the SMS epic is receive-only, and are not in
+`DEFAULT_API_KEY_SCOPES`.
 
 `DEFAULT_API_KEY_SCOPES` is enumerated explicitly, not spread from the full scope list — that's
 load-bearing, not just tidy: a spread would hand every newly created key the delete scope by
