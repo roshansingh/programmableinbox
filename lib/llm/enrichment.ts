@@ -52,9 +52,10 @@ function sanitizeCandidateForPrompt(link: ClassifiedLink): CandidateLink {
 
 /** Removes query, fragment and credentials from every http(s) URL in free text. */
 function stripUrlSecrets(text: string): string {
-  return text.replace(/https?:\/\/[^\s<>"']+/gi, (match) => {
-    // Trailing sentence punctuation is not part of the URL.
-    const trailing = /[.,;:!?)\]]+$/.exec(match)?.[0] ?? ''
+  return text.replace(/https?:\/\/[^\s<>]+/gi, (match) => {
+    // Quotes are consumed with the URL, so a quoted query value is stripped whole;
+    // trailing sentence punctuation and quotes are not part of it, and are kept.
+    const trailing = /[.,;:!?)\]'"]+$/.exec(match)?.[0] ?? ''
     const raw = trailing ? match.slice(0, -trailing.length) : match
     try {
       const parsed = new URL(raw)

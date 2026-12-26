@@ -58,6 +58,15 @@ describe('SMS enrichment queue (#146)', () => {
     )
   })
 
+  it('produces over its own fail-fast connection, not the shared one that retries forever', async () => {
+    const { enqueueSmsEnrichment } = await freshImport()
+    await enqueueSmsEnrichment('m1')
+
+    const { connection } = MockQueue.mock.calls[0][1]
+    expect(connection).toMatchObject({ host: 'localhost', enableOfflineQueue: false, maxRetriesPerRequest: 1 })
+    expect(connection.quit).toBeUndefined()
+  })
+
   it('reuses one queue across calls', async () => {
     const { enqueueSmsEnrichment } = await freshImport()
     await enqueueSmsEnrichment('m1')

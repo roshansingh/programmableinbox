@@ -228,6 +228,21 @@ describe('enrichPhoneMessage (#146)', () => {
     expect(bodyText).not.toContain('SECRET')
   })
 
+  it.each([
+    ["token='SECRET'", "Open https://x.example/magic?token='SECRET' now", "Open https://x.example/magic' now"],
+    ['token="SECRET"', 'Open "https://x.example/magic?token="SECRET"" now', 'Open "https://x.example/magic"" now'],
+    ['a sentence-ending dot', 'Go to https://x.example/a?t=SECRET.', 'Go to https://x.example/a.'],
+    ['a closing parenthesis', '(see https://x.example/a?t=SECRET)', '(see https://x.example/a)'],
+  ])('leaves no URL secret in the text sent to the provider: %s', async (_label, body, expected) => {
+    mockFindUnique.mockResolvedValue(baseMessage({ body }))
+    const { enrichPhoneMessage } = await import('../enrichment')
+    await enrichPhoneMessage('pm-1')
+
+    const [, bodyText] = mockEnrich.mock.calls[0]
+    expect(bodyText).toBe(expected)
+    expect(bodyText).not.toContain('SECRET')
+  })
+
   describe('one-time code guardrails', () => {
     it('does not ask for a code when the regex already found one', async () => {
       mockFindUnique.mockResolvedValue(baseMessage({ extractedOtp: '482913' }))

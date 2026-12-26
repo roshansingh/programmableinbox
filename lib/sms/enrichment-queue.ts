@@ -4,11 +4,12 @@
  * The webhook has already stored the text; this queue carries only its id, so the
  * slow LLM step runs outside Twilio's response window. Separate from the email
  * queue (`lib/webhooks/queue.ts`), whose job type and dead-letter table are
- * email-specific; the Redis client and retry settings are shared with it.
+ * email-specific; the retry settings are shared with it, the Redis connection is not.
  */
 
 import { Queue } from 'bullmq'
-import { getRedisClient, WEBHOOK_QUEUE_CONFIG } from '@/lib/webhooks/queue'
+import { buildRedisOptions } from '@/lib/redis/connection'
+import { WEBHOOK_QUEUE_CONFIG } from '@/lib/webhooks/queue'
 
 export const SMS_ENRICHMENT_QUEUE_NAME = 'sms-enrichment-jobs'
 
@@ -20,7 +21,12 @@ let _queue: Queue<SmsEnrichmentJobData> | null = null
 
 function getSmsEnrichmentQueue(): Queue<SmsEnrichmentJobData> {
   if (!_queue) {
-    _queue = new Queue<SmsEnrichmentJobData>(SMS_ENRICHMENT_QUEUE_NAME, { connection: getRedisClient() })
+    _queue = new Queue<SmsEnrichmentJobData>(SMS_ENRICHMENT_QUEUE_NAME, {
+      // Its own producer connection that fails fast. The shared client retries every
+      // command forever (maxRetriesPerRequest: null, offline queue on), which suits a
+      // worker but would let a webhook's enqueues pile up in memory during an outage.
+      connection: { ...buildRedisOptions(), enableOfflineQueue: false, maxRetriesPerRequest: 1 },
+    })
   }
   return _queue
 }
@@ -47,7 +53,7 @@ export async function enqueueSmsEnrichment(phoneMessageId: string): Promise<void
   )
 }
 
-/** Closes this queue. The shared Redis client is closed by `closeQueueConnections`. */
+/** Closes this queue and the producer connection it owns. */
 export async function closeSmsEnrichmentQueue(): Promise<void> {
   if (_queue) {
     await _queue.close()
