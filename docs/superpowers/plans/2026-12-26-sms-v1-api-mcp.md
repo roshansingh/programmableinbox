@@ -14,6 +14,7 @@
 4. **Public inbox shape omits `capabilities`, `userId` and the provider id**; keeps `status` (`pending` | `active`), because a `pending` number discards texts and a client must be able to tell.
 5. **Scopes are not added to `DEFAULT_API_KEY_SCOPES`.** A new key stays email-only until someone ticks the SMS boxes.
 6. **Guard 1 needs no change**: every route here is GET. Guard 6 and the docs route move to the merged spec so the phone paths are checked.
+8. **`pibx_sms_*` tools are registered only for a key that holds the scope the tool needs.** Email registers all its tools for every key and refuses at call time; doing that here would add six tool descriptions to the context of every existing email-only connection. A key with `sms_messages:read` alone sees the five message tools and not `list_inboxes`. Calls to a tool the key cannot reach are still refused with the same corrective text, in case a client cached a list.
 7. **Generated SDKs are not regenerated** (needs a JDK, publishing is deferred); the phone paths reach `sdk/openapi.json` on the next `npm run sdk:export-spec`. Hand-written `x-codeSamples` are omitted for the same reason.
 
 ## Global Constraints
