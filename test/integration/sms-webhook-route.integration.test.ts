@@ -15,6 +15,9 @@ vi.mock('@/lib/services/phone-ingest', async (importOriginal) => {
   }
 })
 
+const mockSchedule = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/sms/schedule-enrichment', () => ({ scheduleSmsEnrichment: mockSchedule }))
+
 vi.mock('@/lib/logger', () => ({
   default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
@@ -77,6 +80,8 @@ async function seedActiveInbox() {
 
 beforeEach(() => {
   failStore = false
+  mockSchedule.mockReset()
+  mockSchedule.mockResolvedValue(undefined)
   vi.mocked(logger.error).mockClear()
   vi.mocked(logger.warn).mockClear()
 })
@@ -247,5 +252,69 @@ describe('POST /api/webhooks/sms', () => {
 
     expect(res.status).toBe(413)
     expect(sent).toBeLessThan(64)
+  })
+
+  describe('enrichment scheduling (#146)', () => {
+    it('schedules a stored text once, by its row id, and still answers empty TwiML', async () => {
+      await seedActiveInbox()
+
+      const res = await POST(request())
+
+      expect(res.status).toBe(200)
+      const [row] = await prisma.phoneMessage.findMany()
+      expect(mockSchedule).toHaveBeenCalledExactlyOnceWith(row.id)
+    })
+
+    it('schedules a re-delivery of a text that is not enriched yet, with the same id', async () => {
+      await seedActiveInbox()
+
+      await POST(request())
+      await POST(request())
+
+      const [row] = await prisma.phoneMessage.findMany()
+      expect(await prisma.phoneMessage.count()).toBe(1)
+      expect(mockSchedule.mock.calls).toEqual([[row.id], [row.id]])
+    })
+
+    it('does not schedule a re-delivery of a text that is already enriched', async () => {
+      await seedActiveInbox()
+      await POST(request())
+      await prisma.phoneMessage.updateMany({ data: { enrichedAt: new Date() } })
+      mockSchedule.mockClear()
+
+      expect((await POST(request())).status).toBe(200)
+
+      expect(mockSchedule).not.toHaveBeenCalled()
+    })
+
+    it('does not schedule when no inbox holds the number', async () => {
+      expect((await POST(request())).status).toBe(200)
+      expect(mockSchedule).not.toHaveBeenCalled()
+    })
+
+    it('does not schedule a text dropped for a plan without phone inboxes', async () => {
+      const inbox = await seedActiveInbox()
+      await prisma.organization.update({ where: { id: inbox.organizationId }, data: {} })
+      vi.spyOn(CommercialProvider.plans, 'resolve').mockResolvedValueOnce({
+        ...(await CommercialProvider.plans.resolve(inbox.organizationId)),
+        limits: { ...(await CommercialProvider.plans.resolve(inbox.organizationId)).limits, phoneInboxesEnabled: false },
+      })
+
+      expect((await POST(request())).status).toBe(200)
+
+      expect(await prisma.phoneMessage.count()).toBe(0)
+      expect(mockSchedule).not.toHaveBeenCalled()
+    })
+
+    it('still answers 200 when scheduling fails', async () => {
+      await seedActiveInbox()
+      mockSchedule.mockRejectedValue(new Error('redis down'))
+
+      const res = await POST(request())
+
+      expect(res.status).toBe(200)
+      expect(await prisma.phoneMessage.count()).toBe(1)
+      expect(logger.error).toHaveBeenCalled()
+    })
   })
 })
