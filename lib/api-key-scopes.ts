@@ -24,6 +24,11 @@ export const API_KEY_SCOPES = [
   'email_inboxes:create',
   'email_inboxes:update',
   'email_inboxes:delete',
+  // SMS (#148). Read-only, because the SMS epic is receive-only: there is no
+  // number to create or release through a key (provisioning buys a number from
+  // Twilio, a recurring charge, and stays a dashboard action), and nothing to send.
+  'sms_inboxes:read',
+  'sms_messages:read',
 ] as const
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number]
@@ -54,6 +59,9 @@ export const API_KEY_SCOPE_DESCRIPTIONS: Record<ApiKeyScope, string> = {
   'email_inboxes:update': 'Rename inboxes. The address itself can never be changed.',
   'email_inboxes:delete':
     'Delete inboxes and their messages. The address is retired permanently and can never be claimed again, including by you.',
+  'sms_inboxes:read': 'List and read phone numbers (SMS inboxes).',
+  'sms_messages:read':
+    'Read text messages, search them, and retrieve one-time codes. Texts often carry sign-in codes.',
 }
 
 /**
