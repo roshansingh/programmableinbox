@@ -26,6 +26,8 @@ export type PhoneMessageRow = {
   mediaCount: number
   threadId: string
   extractedOtp: string | null
+  categories: string[]
+  metadata: unknown
   isRead: boolean
   createdAt: Date
 }
@@ -64,7 +66,7 @@ export async function listPhoneThreads(
     WITH heads AS (
       SELECT DISTINCT ON ("threadId")
              "id", "phoneInboxId", "from", "to", "body", "mediaCount", "threadId",
-             "extractedOtp", "isRead", "createdAt",
+             "extractedOtp", "categories", "metadata", "isRead", "createdAt",
              (count(*) OVER (PARTITION BY "threadId"))::int AS "threadCount",
              (count(*) FILTER (WHERE NOT "isRead") OVER (PARTITION BY "threadId"))::int AS "unreadCount"
       FROM phone_messages
@@ -89,6 +91,8 @@ const MESSAGE_SELECT = {
   mediaCount: true,
   threadId: true,
   extractedOtp: true,
+  categories: true,
+  metadata: true,
   isRead: true,
   createdAt: true,
 } as const
