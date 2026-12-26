@@ -216,6 +216,18 @@ describe('enrichPhoneMessage (#146)', () => {
     expect(candidateLinks).toEqual([{ url: 'https://x.example/a', label: 'Open' }])
   })
 
+  it('does not send a link token in the message text itself to the provider', async () => {
+    mockFindUnique.mockResolvedValue(
+      baseMessage({ body: 'Sign in: https://x.example/magic?token=SECRET&u=1#frag then ok' }),
+    )
+    const { enrichPhoneMessage } = await import('../enrichment')
+    await enrichPhoneMessage('pm-1')
+
+    const [, bodyText] = mockEnrich.mock.calls[0]
+    expect(bodyText).toBe('Sign in: https://x.example/magic then ok')
+    expect(bodyText).not.toContain('SECRET')
+  })
+
   describe('one-time code guardrails', () => {
     it('does not ask for a code when the regex already found one', async () => {
       mockFindUnique.mockResolvedValue(baseMessage({ extractedOtp: '482913' }))

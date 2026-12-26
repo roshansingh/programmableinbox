@@ -43,6 +43,22 @@ describe('scheduleSmsEnrichment (#146)', () => {
       expect(mockAfter).not.toHaveBeenCalled()
     })
 
+    it('gives up on an enqueue that never settles (Redis down), so the webhook can still answer', async () => {
+      vi.useFakeTimers()
+      try {
+        mockEnqueue.mockReturnValue(new Promise(() => {}))
+        const { scheduleSmsEnrichment } = await import('../schedule-enrichment')
+
+        const done = scheduleSmsEnrichment('m1')
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        await expect(done).resolves.toBeUndefined()
+        expect(mockLogger.error).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('swallows and logs a failed enqueue at error', async () => {
       mockEnqueue.mockRejectedValue(new Error('redis down'))
       const { scheduleSmsEnrichment } = await import('../schedule-enrichment')

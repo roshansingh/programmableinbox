@@ -50,6 +50,25 @@ function sanitizeCandidateForPrompt(link: ClassifiedLink): CandidateLink {
   return label ? { url, label } : { url }
 }
 
+/** Removes query, fragment and credentials from every http(s) URL in free text. */
+function stripUrlSecrets(text: string): string {
+  return text.replace(/https?:\/\/[^\s<>"']+/gi, (match) => {
+    // Trailing sentence punctuation is not part of the URL.
+    const trailing = /[.,;:!?)\]]+$/.exec(match)?.[0] ?? ''
+    const raw = trailing ? match.slice(0, -trailing.length) : match
+    try {
+      const parsed = new URL(raw)
+      parsed.username = ''
+      parsed.password = ''
+      parsed.search = ''
+      parsed.hash = ''
+      return parsed.toString() + trailing
+    } catch {
+      return match
+    }
+  })
+}
+
 /** What the engine needs from a stored row, whichever table it came from. */
 type EnrichTarget = {
   subject: string
@@ -124,7 +143,10 @@ const phoneStore: EnrichStore = {
       },
     })
     if (!message || message.deletedAt !== null) return null
-    return { ...message, subject: '', text: message.body }
+    // Unlike email's bodyText, an SMS body carries its URLs verbatim, and a magic
+    // link's token lives in the query string; strip it before the text leaves the
+    // process, as sanitizeCandidateForPrompt does for the candidate list.
+    return { ...message, subject: '', text: stripUrlSecrets(message.body) }
   },
   // An MMS with no text has nothing to classify.
   isEmpty: (target) => target.text.trim() === '',
