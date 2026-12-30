@@ -214,8 +214,8 @@ describe('structural route guards', () => {
   })
 
   it('guard 6: every documented OpenAPI path is under /api/v1', async () => {
-    // The module exports `spec`, not `emailInboxesSpec`.
-    const { spec } = await import('@/lib/openapi/email-inboxes')
+    // The merged document (email + phone, #148), which is what is served and exported.
+    const { spec } = await import('@/lib/openapi/spec')
     const paths = Object.keys((spec as { paths: Record<string, unknown> }).paths)
 
     expect(paths.length).toBeGreaterThan(0)

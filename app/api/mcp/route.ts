@@ -4,6 +4,7 @@ import { jsonError } from '@/lib/api-helpers'
 import { config } from '@/lib/config'
 import { checkOrigin } from '@/lib/mcp/origin'
 import { SERVER_INFO } from '@/lib/mcp/server-info'
+import { registerSmsTools } from '@/lib/mcp/sms-tools'
 import { registerEmailTools } from '@/lib/mcp/tools'
 import { consumeRateLimit, rateLimitHeaders } from '@/lib/security/rate-limit'
 import logger from '@/lib/logger'
@@ -78,6 +79,9 @@ export const POST = withApiKey({ scopes: [], surface: 'mcp' }, async (request, p
   const handler = createMcpHandler(
     (server) => {
       registerEmailTools(server, principal)
+      // Only the tools this key can use (#148), so a key without SMS scopes sees
+      // the same tool list it always did.
+      registerSmsTools(server, principal)
     },
     { serverInfo: SERVER_INFO },
   )

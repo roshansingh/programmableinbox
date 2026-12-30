@@ -1,5 +1,5 @@
-import { spec as emailInboxesSpec } from '@/lib/openapi/email-inboxes'
+import { spec } from '@/lib/openapi/spec'
 
 export function GET() {
-  return Response.json(emailInboxesSpec)
+  return Response.json(spec)
 }

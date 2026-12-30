@@ -50,7 +50,7 @@ type EmailMessageRow = Awaited<ReturnType<typeof prisma.emailMessage.findMany>>[
  * is needed. The doubling is applied to the *value*, which travels as a bound
  * parameter — this is not SQL escaping and is not a substitute for it.
  */
-function escapeLikePattern(value: string): string {
+export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`)
 }
 

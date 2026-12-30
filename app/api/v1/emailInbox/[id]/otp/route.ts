@@ -1,35 +1,14 @@
 import { withApiKey } from '@/lib/auth/with-auth'
 import { toOrgScope } from '@/lib/services/scope'
-import { findLatestOtp, OTP_DEFAULT_WINDOW_MINUTES } from '@/lib/services/email-inbox'
+import { findLatestOtp } from '@/lib/services/email-inbox'
 import { serializePublicMessage } from '@/lib/serializers/public/email-inbox'
 import {
   parseMessageSearch,
   SearchParamError,
   type MessageSearch,
 } from '@/lib/search/message-search-params'
+import { parseWindowMinutes } from '@/lib/search/otp-window'
 import { jsonSuccess, jsonError } from '@/lib/api-helpers'
-
-const MIN_WINDOW_MINUTES = 1
-const MAX_WINDOW_MINUTES = 1440
-const DECIMAL_INTEGER = /^\d+$/
-
-/**
- * Strict on purpose, like decodeCursor/clampLimit: `Number()` coercion alone
- * accepts `"1e2"`, `" 12 "` and `"Infinity"`, all of which are attacker
- * inputs on a query string.
- */
-function parseWindowMinutes(raw: string | null): number | { error: string } {
-  if (raw === null) return OTP_DEFAULT_WINDOW_MINUTES
-
-  const invalid = {
-    error: `withinMinutes must be an integer between ${MIN_WINDOW_MINUTES} and ${MAX_WINDOW_MINUTES}`,
-  }
-  if (!DECIMAL_INTEGER.test(raw)) return invalid
-
-  const value = Number(raw)
-  if (value < MIN_WINDOW_MINUTES || value > MAX_WINDOW_MINUTES) return invalid
-  return value
-}
 
 // A read of extracted message content, so it takes email_messages:read rather
 // than email_inboxes:read — matching the MCP tool's pibx_email_get_latest_otp,

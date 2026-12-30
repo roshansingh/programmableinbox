@@ -266,6 +266,51 @@ describe('POST /api/mcp', () => {
       }
     })
 
+    it('adds the SMS tools for a key holding SMS scopes, all read-only (#148)', async () => {
+      setConfigEnv({ MCP_ENABLED: 'true' })
+      resolveApiKeyPrincipalMock.mockResolvedValue({
+        ...KEY,
+        scopes: [...KEY.scopes, 'sms_inboxes:read', 'sms_messages:read'],
+      })
+
+      const response = await post(
+        rpcRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      )
+      const body = await rpcBody(response)
+
+      const sms = body.result.tools.filter((t: { name: string }) => t.name.startsWith('pibx_sms_'))
+      expect(sms.map((t: { name: string }) => t.name)).toEqual([
+        'pibx_sms_list_inboxes',
+        'pibx_sms_list_messages',
+        'pibx_sms_search_messages',
+        'pibx_sms_get_message',
+        'pibx_sms_get_thread',
+        'pibx_sms_get_latest_otp',
+      ])
+      for (const tool of sms) {
+        expect(tool.annotations.readOnlyHint).toBe(true)
+        expect(tool.annotations.destructiveHint).toBe(false)
+      }
+      // The email tools are still all there.
+      expect(body.result.tools.filter((t: { name: string }) => t.name.startsWith('pibx_email_'))).toHaveLength(8)
+    })
+
+    it('shows a key with only sms_messages:read the message tools and not list_inboxes', async () => {
+      setConfigEnv({ MCP_ENABLED: 'true' })
+      resolveApiKeyPrincipalMock.mockResolvedValue({ ...KEY, scopes: ['sms_messages:read'] })
+
+      const response = await post(
+        rpcRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      )
+      const body = await rpcBody(response)
+
+      const sms = body.result.tools
+        .map((t: { name: string }) => t.name)
+        .filter((name: string) => name.startsWith('pibx_sms_'))
+      expect(sms).toHaveLength(5)
+      expect(sms).not.toContain('pibx_sms_list_inboxes')
+    })
+
     it('answers initialize without a session', async () => {
       setConfigEnv({ MCP_ENABLED: 'true' })
       const response = await post(

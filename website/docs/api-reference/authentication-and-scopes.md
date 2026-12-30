@@ -28,11 +28,18 @@ the key's scopes don't cover the operation:
 | `email_inboxes:create` | Create new email inboxes |
 | `email_inboxes:update` | Rename an existing email inbox |
 | `email_inboxes:delete` | Delete an email inbox (soft-delete — the address itself is retired permanently and cannot be reused) |
+| `sms_inboxes:read` | List and read phone numbers |
+| `sms_messages:read` | List, search, and read texts; read one-time codes |
 
 `/api/v1` is **read-only except** for `POST /emailInbox` (needs
 `email_inboxes:create`) and `PATCH`/`DELETE /emailInbox/{id}` (needs
 `email_inboxes:update` / `email_inboxes:delete` respectively). Every other
-endpoint only needs a `:read` scope.
+endpoint only needs a `:read` scope. The phone (SMS) endpoints under
+`/phoneInbox` are read-only throughout: numbers are bought and released from
+the dashboard, and nothing can be sent.
+
+New keys do not get the `sms_*` scopes by default — tick them when you create
+the key.
 
 ## Response shape
 

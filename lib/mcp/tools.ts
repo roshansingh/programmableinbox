@@ -87,7 +87,7 @@ import { captureEvent, PRODUCT_ANALYTICS_EVENTS } from '@/lib/product-analytics/
  */
 type SerializableRow = Parameters<typeof serializeMcpMessageConcise>[0]
 
-type ResponseFormat = 'concise' | 'detailed'
+export type ResponseFormat = 'concise' | 'detailed'
 
 function serializeRows(rows: unknown[], format: ResponseFormat) {
   return rows.map((row) =>
@@ -120,20 +120,20 @@ const INBOX_ID = {
   description: 'The inbox id, as returned by pibx_email_list_inboxes.',
 } as const
 
-const LIMIT = {
+export const LIMIT = {
   type: 'integer',
   minimum: 1,
   maximum: 100,
   description: 'Rows to return (1-100, default 50).',
 } as const
 
-const CURSOR = {
+export const CURSOR = {
   type: 'string',
   description:
     'Opaque pagination cursor from a previous call\'s nextCursor. Omit for the first page.',
 } as const
 
-const RESPONSE_FORMAT = {
+export const RESPONSE_FORMAT = {
   type: 'string',
   enum: ['concise', 'detailed'],
   description:
@@ -152,9 +152,9 @@ type CommonListArgs = {
 }
 
 /** Raised for a caller-correctable problem; every tool turns it into a text result. */
-class ToolInputError extends Error {}
+export class ToolInputError extends Error {}
 
-function decodeCursorArg(cursor: string | undefined): DecodedCursor | null {
+export function decodeCursorArg(cursor: string | undefined): DecodedCursor | null {
   if (!cursor) return null
   try {
     return decodeCursor(cursor)
@@ -165,7 +165,7 @@ function decodeCursorArg(cursor: string | undefined): DecodedCursor | null {
   }
 }
 
-function formatOf(args: { response_format?: ResponseFormat }): ResponseFormat {
+export function formatOf(args: { response_format?: ResponseFormat }): ResponseFormat {
   return args.response_format === 'detailed' ? 'detailed' : 'concise'
 }
 
@@ -226,7 +226,7 @@ function buildSearch(args: {
  * and a key whose row has not been rewritten yet must keep working. The alias
  * table is read-only, so no legacy name can reach a write tool this way.
  */
-function authorize(principal: ApiKeyPrincipal, requiredScope: string): OrgScope {
+export function authorize(principal: ApiKeyPrincipal, requiredScope: string): OrgScope {
   if (!principal.scopes.map(resolveScope).includes(requiredScope)) {
     throw new ToolInputError(
       `This API key does not have the "${requiredScope}" scope. Create a new key with that scope from the dashboard.`,
@@ -281,7 +281,7 @@ function inboxNotFound(inboxId: string): ToolInputError {
   )
 }
 
-async function run(handler: () => Promise<ToolResult>): Promise<ToolResult> {
+export async function run(handler: () => Promise<ToolResult>): Promise<ToolResult> {
   try {
     return await handler()
   } catch (error) {
@@ -303,7 +303,7 @@ async function run(handler: () => Promise<ToolResult>): Promise<ToolResult> {
  * missed nicety — it is actively wrong, and clients gate confirmation prompts
  * on it.
  */
-const READ_ONLY = {
+export const READ_ONLY = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
@@ -775,7 +775,16 @@ export const EMAIL_TOOLS: readonly ToolDefinition[] = [
  * shared state between concurrent requests to get that wrong.
  */
 export function registerEmailTools(server: McpServer, principal: ApiKeyPrincipal): void {
-  for (const tool of EMAIL_TOOLS) {
+  registerTools(server, principal, EMAIL_TOOLS)
+}
+
+/** The registration loop behind `registerEmailTools`, shared with the SMS tools (#148). */
+export function registerTools(
+  server: McpServer,
+  principal: ApiKeyPrincipal,
+  tools: readonly ToolDefinition[],
+): void {
+  for (const tool of tools) {
     server.registerTool(tool.name, tool.config, ((args: never) => {
       // Fired on every call attempt, not just successful ones — mcp_tool_called
       // (issue #152) is an engagement/power-user signal, and a scope refusal or

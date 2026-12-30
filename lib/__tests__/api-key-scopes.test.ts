@@ -18,7 +18,21 @@ describe('api key scopes', () => {
       'email_inboxes:create',
       'email_inboxes:update',
       'email_inboxes:delete',
+      'sms_inboxes:read',
+      'sms_messages:read',
     ])
+  })
+
+  it('offers SMS read scopes only, because the SMS epic is receive-only', () => {
+    const sms = API_KEY_SCOPES.filter((scope) => scope.startsWith('sms_'))
+    expect(sms.length).toBeGreaterThan(0)
+    for (const scope of sms) expect(scope.endsWith(':read')).toBe(true)
+  })
+
+  it('does not hand SMS access to a new key by default (#148)', () => {
+    // Enumerated, not spread: a key minted for email must not silently read texts,
+    // which carry other people\'s one-time codes.
+    expect(DEFAULT_API_KEY_SCOPES.some((scope) => scope.startsWith('sms_'))).toBe(false)
   })
 
   it('offers no coarse write scope that bundles the three', () => {
