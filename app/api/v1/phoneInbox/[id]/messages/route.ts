@@ -11,8 +11,10 @@ import { jsonSuccess, jsonError } from '@/lib/api-helpers'
 
 /**
  * The same contract as `GET /api/v1/emailInbox/{id}/messages` for what a text
- * has: newest first, a `threadId` listing oldest first, `grouped`, `q`, `from`
- * and `categories` (no `tags`), one cursor. Envelope keys match email's.
+ * has: newest first, a `threadId` listing also newest first (email's is oldest
+ * first; a text thread is one sender, so oldest-first would bury the latest
+ * code), `grouped`, `q`, `from` and `categories` (no `tags`), one cursor.
+ * Envelope keys match email's.
  */
 export const GET = withApiKey<{ id: string }>(
   { scopes: ['sms_messages:read'] },

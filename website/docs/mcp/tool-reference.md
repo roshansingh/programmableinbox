@@ -38,8 +38,10 @@ through MCP.
 | `pibx_sms_get_thread` | Fetch the texts from one sender, newest first, paging back with a cursor | `sms_messages:read` |
 | `pibx_sms_get_latest_otp` | Fetch the most recent one-time code texted to a number | `sms_messages:read` |
 
-These tools only appear in your client when the key holds the scope they need,
-so a key without `sms_*` scopes sees exactly the tools listed above.
+These tools only appear in your client when the key holds the scope they need.
+A key without `sms_*` scopes sees only the email tools above, and a key with
+`sms_messages:read` but not `sms_inboxes:read` sees the five message tools but
+not `pibx_sms_list_inboxes`.
 
 Differences from the email tools: `q` is a case-insensitive substring of the
 text, not a full-text query, and there are no tags. `pibx_sms_search_messages`
